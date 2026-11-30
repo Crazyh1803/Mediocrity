@@ -43,6 +43,7 @@
 
   var GOLDEN_MEAN_DEG = 4.5;
   var TIPPING_POINT_DEG = 18.0;
+  var MAX_TILT_DEG = 22.0;
 
   var PHYSICS = {
     BEAM_MIN_X: -1.0,
@@ -52,19 +53,26 @@
 
     GOLDEN_MEAN_DEG: GOLDEN_MEAN_DEG,
     TIPPING_POINT_DEG: TIPPING_POINT_DEG,
+    MAX_TILT_DEG: MAX_TILT_DEG,
     GOLDEN_MEAN_RAD: GOLDEN_MEAN_DEG * DEG_TO_RAD,
     TIPPING_POINT_RAD: TIPPING_POINT_DEG * DEG_TO_RAD,
+    MAX_TILT_RAD: MAX_TILT_DEG * DEG_TO_RAD,
 
     // Heavy oiled-wood seesaw constants (tau_net = sum(m*x) - k*theta - c*omega)
+    // Damping ratio zeta = c / (2 * sqrt(k * I)) ~= 0.89 for smooth, non-bouncy feel
     INERTIA: 10.5,
     SPRING_K: 4.8,
-    DAMPING_C: 9.2,
+    DAMPING_C: 12.6,
     MAX_ANGULAR_VEL: 2.2,
 
     // Drop and soft-reset timing
+    DROP_START_Y: 0.78,
     DROP_GRAVITY: 2.6,
+    SETTLE_DURATION: 0.22,
     SOFT_RESET_DURATION: 1.5,
-    SLIDE_GRAVITY: 2.4,
+    SLIDE_GRAVITY: 2.8,
+    SLIDE_INITIAL_SPEED: 0.22,
+    SLIDE_FADE_DURATION: 0.45,
     OBJECT_LIFESPAN: 25.0,
     CROWD_MASS: 1.0
   };

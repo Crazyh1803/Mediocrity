@@ -595,6 +595,9 @@
         } else if (typeof Mediocrity.Physics.update === 'function') {
           Mediocrity.Physics.update(dt, state);
         }
+        if (state.physics && typeof state.physics.playtimeSeconds === 'number') {
+          state.playtimeSeconds = state.physics.playtimeSeconds;
+        }
       }
 
       if (Mediocrity.HUD && typeof Mediocrity.HUD.update === 'function') {
