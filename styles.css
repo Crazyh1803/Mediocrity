@@ -81,3 +81,25 @@ body {
 .hud-root [data-interactive="true"] {
   pointer-events: auto;
 }
+
+/* Transparent hit targets; js/hud.js paints their art on the canvas beneath */
+.hud-button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hud-button:focus {
+  outline: none;
+}
+
+.hud-button:focus-visible {
+  outline: 3px dashed var(--color-ink);
+  outline-offset: 5px;
+}
