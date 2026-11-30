@@ -17,13 +17,13 @@ function read(file) {
 
 function loadGame() {
   const context = vm.createContext({});
-  for (const file of ['js/config.js', 'js/physics.js']) {
+  for (const file of ['js/config.js', 'js/physics.js', 'js/crowd.js']) {
     vm.runInContext(read(file), context, { filename: path.join(ROOT, file) });
   }
   return context.Mediocrity;
 }
 
-const { Config, Physics } = loadGame();
+const { Config, Physics, Crowd } = loadGame();
 const DT = Config.LOOP.FIXED_DT;
 const DEG = Math.PI / 180;
 const GOLDEN = 4.5 * DEG;
@@ -150,6 +150,64 @@ test('falling items add torque only after landing; drops clamp to the drop zone'
   assert.equal(Physics.dropObject(world, 'light', 5).x, 0.92);
   assert.equal(Physics.dropObject(world, 'light', -5).x, -0.92);
 });
+
+// -----------------------------------------------------------------------------
+// Optional crowd argument
+// -----------------------------------------------------------------------------
+test('a passed crowd adds its mass and position to torque and centre of gravity', () => {
+  const world = createWorld();
+  const crowd = Crowd.createCrowd({ rng: () => 0.5 });
+  Physics.placeObject(world, 'medium', -0.2);
+  Crowd.spawn(crowd, { x: 0.6 });
+  Crowd.spawn(crowd, { x: 0.2 });
+  Crowd.spawn(crowd, { x: 1.05 }); // off the beam, weighs nothing
+
+  const alone = Physics.computeTorque(world);
+  assert.equal(alone.crowdTorque, 0);
+  assertClose(alone.totalMass, 3.5);
+  assertClose(alone.centerOfGravity, -0.2);
+
+  const mass = Config.CROWD.SILHOUETTE_MASS;
+  const both = Physics.computeTorque(world, crowd);
+  assertClose(both.objectTorque, alone.objectTorque);
+  assertClose(both.crowdTorque, mass * 0.8);
+  assertClose(both.externalTorque, -0.7 + mass * 0.8);
+  assertClose(both.netTorque, both.externalTorque);
+  assertClose(both.totalMass, 3.5 + 2 * mass);
+  assertClose(both.centerOfGravity, both.externalTorque / both.totalMass);
+});
+
+test('an empty world and crowd have their centre of gravity at the fulcrum', () => {
+  const torque = Physics.computeTorque(createWorld(), Crowd.createCrowd());
+  assert.equal(torque.totalMass, 0);
+  assert.equal(torque.centerOfGravity, 0);
+});
+
+test('a crowd sharing world.crowd is counted once', () => {
+  const world = createWorld();
+  const crowd = Crowd.createCrowd();
+  Crowd.spawn(crowd, { x: 0.5 });
+  world.crowd = crowd.figures;
+  const torque = Physics.computeTorque(world, crowd);
+  assertClose(torque.crowdTorque, 0.5 * Config.CROWD.SILHOUETTE_MASS);
+  assertClose(torque.totalMass, Config.CROWD.SILHOUETTE_MASS);
+});
+
+for (const dt of [DT, 0.5]) {
+  test('the balance follows a silhouette that moves (dt = ' + dt.toFixed(4) + ')', () => {
+    const world = createWorld();
+    const crowd = Crowd.createCrowd({ rng: () => 0.5 });
+    const figure = Crowd.spawn(crowd, { x: 0.3, state: 'standing' });
+
+    Physics.step(world, dt, crowd);
+    assertClose(world.crowdTorque, figure.mass * 0.3);
+    assert.ok(world.theta > 0, 'right end tips down');
+
+    figure.x = -0.3;
+    Physics.step(world, dt, crowd);
+    assertClose(world.crowdTorque, figure.mass * -0.3);
+  });
+}
 
 // -----------------------------------------------------------------------------
 // Heavy damping stability

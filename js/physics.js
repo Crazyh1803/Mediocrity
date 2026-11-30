@@ -419,17 +419,23 @@
   // Torque Computation (GDD 3.1)
   // tau_net = sum(m_i * x_i) + sum(m_crowd * x_j) - k_spring * theta - c_damp * omega
   // alpha   = tau_net / I_beam
+  // x_cog   = (sum(m_i * x_i) + sum(m_crowd * x_j)) / (sum(m_i) + sum(m_crowd))
+  //
+  // crowd (optional): a Mediocrity.Crowd crowd (requires crowd.js), counted as
+  // its total mass at its centre-of-mass x, in addition to world.crowd.
   // ---------------------------------------------------------------------------
-  function computeTorque(world) {
+  function computeTorque(world, crowd) {
     var p = world.params;
     var objectTorque = 0;
     var crowdTorque = 0;
+    var totalMass = 0;
     var i;
 
     for (i = 0; i < world.objects.length; i++) {
       var obj = world.objects[i];
       if (obj.state === 'resting') {
         objectTorque += obj.mass * obj.x;
+        totalMass += obj.mass;
       }
     }
 
@@ -438,7 +444,15 @@
       if (person && person.state !== 'sliding' && person.state !== 'exited' && !person.offBeam) {
         var mass = typeof person.mass === 'number' ? person.mass : p.CROWD_MASS;
         crowdTorque += mass * (typeof person.x === 'number' ? person.x : 0);
+        totalMass += mass;
       }
+    }
+
+    // Skip a crowd that shares its figures array with world.crowd (counted above)
+    if (crowd && crowd.figures !== world.crowd) {
+      var walkerMass = Mediocrity.Crowd.getTotalMass(crowd);
+      crowdTorque += walkerMass * Mediocrity.Crowd.getCenterOfMass(crowd);
+      totalMass += walkerMass;
     }
 
     var externalTorque = objectTorque + crowdTorque;
@@ -454,7 +468,9 @@
       springTorque: springTorque,
       dampingTorque: dampingTorque,
       netTorque: netTorque,
-      angularAccel: angularAccel
+      angularAccel: angularAccel,
+      totalMass: totalMass,
+      centerOfGravity: totalMass > 0 ? externalTorque / totalMass : 0 // beam x
     };
   }
 
@@ -786,7 +802,7 @@
     }
   }
 
-  function stepSingle(world, dt) {
+  function stepSingle(world, dt, crowd) {
     var p = world.params;
     var prevZone = world.zone;
 
@@ -800,7 +816,7 @@
       stepActiveObjects(world, dt);
 
       // 2. Compute torque and integrate rotational kinematics (symplectic Euler)
-      var torque = computeTorque(world);
+      var torque = computeTorque(world, crowd);
       world.objectTorque = torque.objectTorque;
       world.crowdTorque = torque.crowdTorque;
       world.externalTorque = torque.externalTorque;
@@ -849,7 +865,8 @@
     }
   }
 
-  function step(world, dt) {
+  // crowd (optional): see computeTorque. The caller moves it with Crowd.update.
+  function step(world, dt, crowd) {
     if (!world || typeof dt !== 'number' || !isFinite(dt) || dt <= 0) {
       return world;
     }
@@ -857,7 +874,7 @@
     world.stepEvents.length = 0;
 
     if (dt <= MAX_SUBSTEP_DT + EPSILON) {
-      stepSingle(world, dt);
+      stepSingle(world, dt, crowd);
       return world;
     }
 
@@ -865,7 +882,7 @@
     var substeps = Math.ceil(dt / MAX_SUBSTEP_DT);
     var subDt = dt / substeps;
     for (var i = 0; i < substeps; i++) {
-      stepSingle(world, subDt);
+      stepSingle(world, subDt, crowd);
     }
 
     return world;
