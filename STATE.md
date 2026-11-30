@@ -19,7 +19,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
 - Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving` swing legs and arms by distance walked and fade out past a beam end; `standing`/`sliding` hold a still pose. Not yet seen in a browser.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble, drift tags and status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
-- Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests: `node tests/sound.test.js` (never run); not yet heard in a browser.
+- Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests: `node tests/sound.test.js` (game wiring) and `node tests/sound_mapping.test.js` (item mapping, parameters, unknown input, mute), never run; not yet heard in a browser. No default material: an unknown one is silent.
 
 - `tests/physics.test.js` (`node tests/physics.test.js`, no dependencies): torque, damping, mass tiers, zones, soft reset, playtime clock, and classic-script/`file://` checks on `index.html` and `js/*.js`.
 - `goldenMeanStreak` now resets on leaving the Golden Mean and in `resetWorld` (it never reset before).
@@ -29,7 +29,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
 
 ## Next
-- Run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/main.test.js` and `node tests/sound.test.js`; fix any failures.
+- Run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/main.test.js`, `node tests/sound.test.js` and `node tests/sound_mapping.test.js`; fix any failures.
 - Open `index.html` and check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -39,6 +39,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #184 Plan 181, step 3: Sound mapping tests: claude_code, done; tests/sound.test.js, tests/sound_mapping.test.js
 - #183 Plan 181, step 2: Item impact sounds on drop: claude_code, done; index.html, js/config.js, js/data.js +3 more
 - #182 Plan 181, step 1: Impact sound notes per material: ollama, done; notes/impact_sounds.md
 - #181 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
@@ -46,4 +47,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #179 Plan 171, step 8: Record crowd design and state (milestone 1): claude_code, done; decisions.md
 - #178 Plan 171, step 7: Crowd and physics tests: claude_code, done; tests/crowd.test.js
 - #177 Plan 171, step 6: Draw silhouettes: claude_code, done; js/renderer.js
-- #176 Plan 171, step 5: Wire crowd into game loop: claude_code, done; js/main.js, tests/main.test.js

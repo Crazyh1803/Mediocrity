@@ -124,3 +124,19 @@ test('a landing plays one impact for the item material', () => {
 
   assert.deepEqual(played, ['ceramic']);
 });
+
+test('landing each droppable item plays its mapped material', () => {
+  const { game } = bootGame();
+  const played = [];
+  game.Audio.playImpact = (material) => played.push(material);
+
+  for (const tier of game.Config.WEIGHT_TIER_ORDER) {
+    game.app.restart();
+    played.length = 0;
+    assert.ok(game.Physics.dropObject(game.app.state.physics, tier, 0), tier);
+    for (let i = 0; i < 180; i++) {
+      game.app.stepOnce();
+    }
+    assert.deepEqual(played, [game.Data.tiers[tier].material], tier);
+  }
+});
