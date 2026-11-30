@@ -138,7 +138,8 @@ test('despawning one figure does not skip the others', () => {
   const figures = crowd.figures;
   Crowd.update(crowd, 1);
   assert.equal(crowd.figures, figures);
-  assert.deepEqual(figures.map((f) => f.id), [stays.id]);
+  // Array.from: strict deepEqual rejects arrays made inside the vm context
+  assert.deepEqual(Array.from(figures, (f) => f.id), [stays.id]);
   near(stays.x, 0.1);
 });
 
@@ -679,6 +680,282 @@ test('with no room to land, a would-be jumper walks on', () => withJumpChance(1,
 
   Crowd.update(crowd, figure.stayTime + STEP);
   assert.equal(figure.state, Crowd.STATES.CROSSING);
+}));
+
+// -----------------------------------------------------------------------------
+// Side model, occupancy and waiting through whole journeys
+// -----------------------------------------------------------------------------
+test('side, offBeam, weight and occupancy follow a member across the plank', () => {
+  const { IDLE } = Crowd.STATES;
+  const { PLANK } = Crowd.SIDES;
+  for (const from of [-1, 1]) {
+    // An rng of 0.5 is not below PLANK_STOP_CHANCE, so there is no stop
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1e6;
+    const figure = ready(crowd, from, 1);
+    const start = figure.side;
+
+    // Setting off counts toward occupancy before the member reaches the wood
+    Crowd.update(crowd, STEP);
+    assert.equal(figure.side, start);
+    assert.equal(Crowd.getOccupancy(crowd), 1);
+    assert.equal(Crowd.getTotalMass(crowd), 0);
+
+    const sides = [figure.side];
+    for (let i = 0; figure.state !== IDLE; i++) {
+      assert.ok(i * STEP < 60, 'never arrived');
+      Crowd.update(crowd, STEP);
+      const onPlank = figure.side === PLANK;
+      assert.equal(figure.side, Crowd.getSide(figure.x));
+      assert.equal(figure.offBeam, !onPlank);
+      assert.equal(Crowd.getTotalMass(crowd), onPlank ? figure.mass : 0);
+      // Stepping off the far edge frees the place, though the walk goes on
+      assert.equal(Crowd.getOccupancy(crowd), onPlank || figure.side === start ? 1 : 0);
+      if (figure.side !== sides[sides.length - 1]) {
+        sides.push(figure.side);
+      }
+    }
+    assert.equal(sides.length, 3);
+    assert.equal(sides[1], PLANK);
+    assert.notEqual(sides[2], start);
+  }
+});
+
+test('commuters on the plank do not count toward occupancy', () => {
+  const crowd = steadyCrowd();
+  Crowd.spawn(crowd, { x: 0, state: LEAVING });
+  Crowd.spawn(crowd, { x: 0.5, state: LEAVING });
+  assert.equal(Crowd.getOccupancy(crowd), 0);
+});
+
+test('a full plank keeps the rest waiting until a place frees up', () => withJumpChance(0, () => {
+  const { IDLE, CROSSING, ON_PLANK } = Crowd.STATES;
+  assert.equal(SETTINGS.MAX_ON_PLANK, 4);
+
+  for (const from of [-1, 1]) {
+    // Everyone stops at the same point, -0.48
+    const crowd = Crowd.createCrowd({ rng: () => 0.25 });
+    crowd.timeToNextWave = 1e6;
+    const members = [1, 2, 3, 4, 5, 6].map((spot) => ready(crowd, from, spot));
+    // Someone on the other side, ready only after the first group has begun
+    const opposite = ready(crowd, -from, 2 * SETTINGS.SIZE_PER_SIDE);
+    opposite.restTime = 0.5;
+    const oppositeX = opposite.x;
+    const everyone = [...members, opposite];
+    const [leader, , , , fifth, sixth] = members;
+
+    for (let i = 0; leader.state !== ON_PLANK; i++) {
+      assert.ok(i * STEP < 60, 'never stopped');
+      Crowd.update(crowd, STEP);
+    }
+    leader.stayTime = 1e6; // holds up everyone behind
+
+    for (let i = 0; i < Math.round(60 / STEP); i++) {
+      Crowd.update(crowd, STEP);
+      assert.ok(Crowd.getOccupancy(crowd) <= SETTINGS.MAX_ON_PLANK);
+      assertApart(everyone, i * STEP);
+    }
+
+    // Four on the plank, in a line behind the leader
+    assert.equal(Crowd.getOccupancy(crowd), 4);
+    near(Crowd.getTotalMass(crowd), 4 * SETTINGS.SILHOUETTE_MASS);
+    members.slice(0, 4).forEach((figure, place) => {
+      assert.equal(figure.side, Crowd.SIDES.PLANK);
+      near(figure.x, leader.x + from * place * SPACING);
+    });
+    // The other two queue at the edge of their side
+    [fifth, sixth].forEach((figure, place) => {
+      assert.equal(figure.state, IDLE);
+      assert.equal(figure.offBeam, true);
+      near(figure.x, from * (SETTINGS.PLANK_RIGHT_X + (place + 1) * SPACING));
+    });
+    assert.equal(opposite.state, IDLE);
+    assert.equal(opposite.x, oppositeX);
+
+    // The fifth sets off exactly when the leader steps off the far edge
+    const far = from < 0 ? Crowd.SIDES.RIGHT : Crowd.SIDES.LEFT;
+    leader.stayTime = STEP / 2;
+    for (let i = 0; leader.side !== far; i++) {
+      assert.equal(fifth.state, IDLE);
+      assert.ok(i * STEP < 60, 'the leader never got across');
+      Crowd.update(crowd, STEP);
+      assertApart(everyone, i * STEP);
+    }
+    assert.equal(fifth.state, CROSSING);
+    assert.equal(sixth.state, IDLE);
+    assert.equal(Crowd.getOccupancy(crowd), 4);
+
+    // All six get across before the other side moves at all
+    const arrived = (f) => f.state === IDLE && f.side === far;
+    for (let i = 0; !members.every(arrived); i++) {
+      assert.ok(i * STEP < 400, 'members stuck');
+      assert.equal(opposite.state, IDLE);
+      assert.equal(opposite.x, oppositeX);
+      Crowd.update(crowd, STEP);
+      assert.ok(Crowd.getOccupancy(crowd) <= SETTINGS.MAX_ON_PLANK);
+      assertApart(everyone, i * STEP);
+    }
+  }
+}));
+
+// A member from one side, stopped on the chosen half of the plank
+function stoppedOnHalf(from, half) {
+  const crowd = Crowd.createCrowd({ rng: () => 0.25 });
+  crowd.timeToNextWave = 1e6;
+  const figure = ready(crowd, from, 1);
+  Crowd.update(crowd, STEP);
+  assert.equal(figure.state, Crowd.STATES.CROSSING);
+  figure.stopX = 0.5 * half;
+  for (let i = 0; figure.state !== Crowd.STATES.ON_PLANK; i++) {
+    assert.ok(i * STEP < 60, 'never stopped');
+    Crowd.update(crowd, STEP);
+  }
+  near(figure.x, 0.5 * half);
+  return { crowd, figure };
+}
+
+test('from either origin and on either half, a jumper lands on the nearer side', () => withJumpChance(1, () => {
+  const { IDLE, CROSSING, JUMPING } = Crowd.STATES;
+  const sideName = { '-1': Crowd.SIDES.LEFT, 1: Crowd.SIDES.RIGHT };
+
+  for (const from of [-1, 1]) {
+    for (const toward of [-1, 1]) {
+      for (const tilt of [-0.2, 0.2]) {
+        const label = 'from ' + from + ' toward ' + toward + ' tilt ' + tilt;
+        const { crowd, figure } = stoppedOnHalf(from, toward);
+        const spot = figure.x;
+
+        Crowd.update(crowd, figure.stayTime + STEP, tilt);
+        assert.equal(figure.state, JUMPING, label);
+        assert.equal(figure.direction, toward, label);
+        near(figure.x, spot);
+        near(figure.y, -spot * Math.sin(tilt));
+
+        // A wave that falls due mid-air is held
+        crowd.timeToNextWave = 0;
+        let previous = figure.x;
+        for (let i = 0; figure.state === JUMPING; i++) {
+          assert.ok(i * STEP < 5, 'never landed: ' + label);
+          assert.equal(crowd.figures.length, 1, label);
+          assert.equal(crowd.pending.length, 0, label);
+          assert.equal(Crowd.getTotalMass(crowd), 0, label);
+          Crowd.update(crowd, STEP);
+          assert.ok((figure.x - previous) * toward > 0, 'flies one way: ' + label);
+          assert.ok(figure.side === Crowd.SIDES.PLANK || figure.side === sideName[toward], label);
+          assert.ok(figure.y >= Config.PHYSICS.GROUND_Y, 'above the ground: ' + label);
+          previous = figure.x;
+        }
+
+        assert.equal(figure.state, IDLE, label);
+        assert.equal(figure.side, sideName[toward], label);
+        assert.equal(figure.offBeam, true, label);
+        near(figure.x, toward * OUTERMOST);
+        assert.equal(figure.y, Config.PHYSICS.GROUND_Y, label);
+        assert.equal(figure.rotation, 0, label);
+        assert.equal(figure.direction, -toward, label);
+        assert.equal(figure.targetX, undefined, label);
+        assert.equal(figure.jump, undefined, label);
+        assert.equal(Crowd.getOccupancy(crowd), 0, label);
+
+        // The new side is where its next crossing starts from. Drop the wave
+        // that was released on landing, so that it is not in the way
+        crowd.figures.splice(1);
+        crowd.pending.length = 0;
+        crowd.timeToNextWave = 1e6;
+        figure.restTime = 0;
+        withJumpChance(0, () => {
+          for (let i = 0; i === 0 || figure.state !== IDLE; i++) {
+            assert.ok(i * STEP < 60, 'never crossed back: ' + label);
+            Crowd.update(crowd, STEP);
+          }
+        });
+        assert.equal(figure.side, sideName[-toward], label);
+        assert.equal(figure.y, undefined, label);
+      }
+    }
+  }
+}));
+
+// A member put straight into mid-crossing, heading right
+function rightward(crowd, x, targetX, state, stayTime) {
+  const figure = Crowd.spawn(crowd, { x, direction: 1, state });
+  figure.targetX = targetX;
+  if (stayTime !== undefined) {
+    figure.stayTime = stayTime;
+  }
+  return figure;
+}
+
+test('a jump is refused if someone ahead has yet to walk past the landing spot', () => withJumpChance(1, () => {
+  const { CROSSING, ON_PLANK } = Crowd.STATES;
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1e6;
+  rightward(crowd, 0.9, OUTERMOST, CROSSING);
+  const follower = rightward(crowd, 0.5, OUTERMOST - SPACING, ON_PLANK, STEP / 2);
+
+  Crowd.update(crowd, STEP);
+  assert.equal(follower.state, CROSSING);
+  assert.equal(follower.jump, undefined);
+  assert.equal(follower.targetX, OUTERMOST - SPACING);
+}));
+
+test('only one member jumps at a time, and nobody sets off until it lands', () => withJumpChance(1, () => {
+  const { IDLE, CROSSING, ON_PLANK, JUMPING } = Crowd.STATES;
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1e6;
+  const leader = rightward(crowd, 0.5, OUTERMOST, ON_PLANK, STEP / 2);
+  const follower = rightward(crowd, 0.2, OUTERMOST - SPACING, ON_PLANK, STEP / 2);
+  const waiting = ready(crowd, -1, 1);
+  const waitingX = waiting.x;
+
+  Crowd.update(crowd, STEP);
+  assert.equal(leader.state, JUMPING);
+  assert.equal(follower.state, CROSSING);
+
+  for (let i = 0; leader.state === JUMPING; i++) {
+    assert.ok(i * STEP < 5, 'never landed');
+    assert.equal(waiting.state, IDLE);
+    assert.equal(waiting.x, waitingX);
+    Crowd.update(crowd, STEP);
+  }
+  assert.equal(leader.side, Crowd.SIDES.RIGHT);
+  near(leader.x, OUTERMOST);
+  assert.equal(waiting.state, CROSSING);
+}));
+
+test('over long runs every jump lands on the side of the nearer end', () => withJumpChance(1, () => {
+  const { IDLE, JUMPING } = Crowd.STATES;
+  const landings = { left: 0, right: 0 };
+
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+    const members = Array.from(crowd.figures);
+    const flights = new Map(); // figure -> { side, x } expected on landing
+
+    for (let i = 1; i <= Math.round(1800 / STEP); i++) {
+      // A tilt that swings between the tipping angles
+      Crowd.update(crowd, STEP, Config.PHYSICS.TIPPING_POINT_RAD * Math.sin(i * STEP / 7));
+      assert.ok(members.filter((f) => f.state === JUMPING).length <= 1);
+
+      for (const figure of members) {
+        const flight = flights.get(figure);
+        if (figure.state === JUMPING && !flight) {
+          // First step in the air: still at the take-off point
+          const side = figure.x < 0 ? Crowd.SIDES.LEFT : Crowd.SIDES.RIGHT;
+          flights.set(figure, { side, x: figure.jump.arc.toX });
+        } else if (figure.state !== JUMPING && flight) {
+          assert.equal(figure.state, IDLE);
+          assert.equal(figure.side, flight.side, 'seed ' + seed + ' time ' + i * STEP);
+          assert.equal(figure.x, flight.x);
+          assert.equal(figure.y, Config.PHYSICS.GROUND_Y);
+          assertApart(members, 'seed ' + seed + ' landing at ' + i * STEP);
+          landings[figure.side]++;
+          flights.delete(figure);
+        }
+      }
+    }
+  }
+  assert.ok(landings.left > 0 && landings.right > 0, JSON.stringify(landings));
 }));
 
 // -----------------------------------------------------------------------------

@@ -210,6 +210,59 @@ for (const dt of [DT, 0.5]) {
 }
 
 // -----------------------------------------------------------------------------
+// Jump arc
+// -----------------------------------------------------------------------------
+test('a jump arc lands on its target on either side, from any take-off height', () => {
+  const ground = Config.PHYSICS.GROUND_Y;
+  const gravity = Config.PHYSICS.DROP_GRAVITY;
+  const upSpeed = Config.CROWD.JUMP_UP_SPEED;
+
+  for (const side of [-1, 1]) {
+    const durations = [];
+    for (const fromY of [-0.3, 0, 0.3]) {
+      const arc = Physics.createJumpArc(0.5 * side, fromY, 1.32 * side, ground, upSpeed, Config.PHYSICS);
+      const T = arc.duration;
+      durations.push(T);
+      assertClose(fromY + upSpeed * T - 0.5 * gravity * T * T, ground, 1e-9, 'height at touchdown');
+      assertClose(0.5 * side + arc.vx * T, 1.32 * side, 1e-9, 'x at touchdown');
+
+      let previous = 0.5 * side;
+      for (let i = 1; i < 100; i++) {
+        const point = Physics.getJumpArcPoint(arc, T * i / 100);
+        assert.equal(point.landed, false);
+        assert.ok((point.x - previous) * side > 0, 'flies toward its side');
+        assert.ok(point.y > ground, 'stays above the ground until landing');
+        previous = point.x;
+      }
+
+      const end = Physics.getJumpArcPoint(arc, T);
+      assert.equal(end.landed, true);
+      assert.equal(end.x, 1.32 * side);
+      assert.equal(end.y, ground);
+    }
+    assert.ok(durations[0] < durations[1] && durations[1] < durations[2], 'higher means longer');
+  }
+});
+
+test('a jump arc with no take-off speed only falls, and waits at its start before take-off', () => {
+  const arc = Physics.createJumpArc(0.2, 0.1, 1.1, Config.PHYSICS.GROUND_Y, 0);
+  assertClose(arc.gravity, Config.PHYSICS.DROP_GRAVITY);
+  assertClose(arc.duration, Math.sqrt(2 * (0.1 - Config.PHYSICS.GROUND_Y) / arc.gravity));
+
+  const early = Physics.getJumpArcPoint(arc, -1);
+  assert.equal(early.x, 0.2);
+  assert.equal(early.y, 0.1);
+  assert.equal(early.landed, false);
+
+  let previous = 0.1;
+  for (let i = 1; i <= 20; i++) {
+    const y = Physics.getJumpArcPoint(arc, arc.duration * i / 20).y;
+    assert.ok(y < previous, 'keeps falling');
+    previous = y;
+  }
+});
+
+// -----------------------------------------------------------------------------
 // Heavy damping stability
 // -----------------------------------------------------------------------------
 test('damping is heavy but slightly under critical', () => {
