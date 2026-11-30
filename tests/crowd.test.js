@@ -252,6 +252,62 @@ test('total mass and centre of mass', () => {
 });
 
 // -----------------------------------------------------------------------------
+// Plank sides
+// -----------------------------------------------------------------------------
+test('the side follows x, with both plank edges counting as the plank', () => {
+  const { LEFT, RIGHT, PLANK } = Crowd.SIDES;
+  assert.equal(SETTINGS.PLANK_LEFT_X, Config.PHYSICS.BEAM_MIN_X);
+  assert.equal(SETTINGS.PLANK_RIGHT_X, Config.PHYSICS.BEAM_MAX_X);
+
+  for (const [x, side] of [[-1.01, LEFT], [-1, PLANK], [0, PLANK], [1, PLANK], [1.01, RIGHT]]) {
+    const figure = Crowd.spawn(steadyCrowd(), { x });
+    assert.equal(figure.side, side, 'x ' + x);
+    assert.equal(figure.offBeam, side !== PLANK, 'x ' + x);
+  }
+});
+
+test('the side updates as a figure walks onto and off the plank', () => {
+  const crowd = steadyCrowd();
+  const arriving = Crowd.spawn(crowd, { x: -1.05, direction: 1, speed: 0.1 });
+  const departing = Crowd.spawn(crowd, { x: 0.99, direction: 1, speed: 0.03, state: LEAVING });
+  Crowd.update(crowd, 1);
+  assert.equal(arriving.side, Crowd.SIDES.PLANK);
+  assert.equal(departing.side, Crowd.SIDES.RIGHT);
+});
+
+test('populateSides places idle figures on both sides, which stay and weigh nothing', () => {
+  const crowd = Crowd.populateSides(steadyCrowd());
+  assert.equal(crowd.figures.length, 2 * SETTINGS.SIZE_PER_SIDE);
+
+  for (const [side, direction] of [[Crowd.SIDES.LEFT, 1], [Crowd.SIDES.RIGHT, -1]]) {
+    const members = crowd.figures.filter((f) => f.side === side);
+    assert.equal(members.length, SETTINGS.SIZE_PER_SIDE);
+    assert.equal(new Set(members.map((f) => f.x)).size, SETTINGS.SIZE_PER_SIDE);
+    assert.ok(members.every((f) => f.state === Crowd.STATES.IDLE && f.direction === direction));
+  }
+
+  const before = crowd.figures.map((f) => f.x);
+  Crowd.update(crowd, 5);
+  assert.deepEqual(crowd.figures.slice(0, before.length).map((f) => f.x), before);
+  // The only weight is from any commuter that update() has just added
+  const commuters = crowd.figures.length - before.length;
+  near(Crowd.getTotalMass(crowd), commuters * SETTINGS.SILHOUETTE_MASS);
+});
+
+test('every state but jumping weighs on the plank, in both mass readouts', () => {
+  const { IDLE, CROSSING, ON_PLANK, JUMPING } = Crowd.STATES;
+  for (const [state, weight] of [[IDLE, 1], [CROSSING, 1], [ON_PLANK, 1], [JUMPING, 0]]) {
+    const crowd = steadyCrowd();
+    Crowd.spawn(crowd, { x: 0.5, state });
+    const world = Physics.createWorld(Config);
+    world.crowd = crowd.figures;
+
+    near(Crowd.getTotalMass(crowd), weight * SETTINGS.SILHOUETTE_MASS);
+    near(Physics.computeTorque(world).totalMass, weight * SETTINGS.SILHOUETTE_MASS);
+  }
+});
+
+// -----------------------------------------------------------------------------
 // Specified values (literals, so a config change cannot pass unnoticed)
 // -----------------------------------------------------------------------------
 test('each silhouette has a mass of exactly 1.0', () => {

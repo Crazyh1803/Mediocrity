@@ -3,12 +3,16 @@
 
   // Crowd silhouettes. Requires config.js to be loaded first.
   //
-  // End-of-beam rule depends on state:
-  //   walking  - turns around at either beam end
+  // Every figure has a side ('left' of the plank, 'right' of it, or on the
+  // 'plank'), kept in step with its x. offBeam is true for left and right.
+  //
+  // Movement depends on state:
+  //   walking  - moves, turns around at either plank end
   //   leaving  - walks past the end, removed once beyond DESPAWN_MARGIN
-  //   standing - does not move
-  // Figures in any other state (physics.js sets 'sliding' during a soft reset)
-  // are left alone and not counted in the mass readouts.
+  //   idle, standing, crossing, on-plank, jumping - update() does not move them
+  // A figure on the plank weighs on the beam unless it is jumping. Figures in
+  // any unlisted state (physics.js sets 'sliding' during a soft reset) are left
+  // alone and not counted in the mass readouts.
   //
   // Commute waves: update() runs a timer that sends a small group of 'leaving'
   // figures from the beam centre toward one end, entering one after another.
@@ -17,17 +21,46 @@
   var Config = Mediocrity.Config;
 
   var STATES = {
+    IDLE: 'idle',
     WALKING: 'walking',
+    CROSSING: 'crossing',
+    ON_PLANK: 'on-plank',
+    JUMPING: 'jumping',
     STANDING: 'standing',
     LEAVING: 'leaving'
   };
+
+  var SIDES = {
+    LEFT: 'left',
+    RIGHT: 'right',
+    PLANK: 'plank'
+  };
+
+  // States that carry weight while on the plank
+  var WEIGHTED_STATES = [
+    STATES.IDLE,
+    STATES.WALKING,
+    STATES.CROSSING,
+    STATES.ON_PLANK,
+    STATES.STANDING,
+    STATES.LEAVING
+  ];
 
   function isFiniteNumber(value) {
     return typeof value === 'number' && isFinite(value);
   }
 
-  function isOffBeam(x) {
-    return x < Config.PHYSICS.BEAM_MIN_X || x > Config.PHYSICS.BEAM_MAX_X;
+  function getSide(x) {
+    if (x < Config.CROWD.PLANK_LEFT_X) {
+      return SIDES.LEFT;
+    }
+    return x > Config.CROWD.PLANK_RIGHT_X ? SIDES.RIGHT : SIDES.PLANK;
+  }
+
+  // Move a figure's side and offBeam flag in step with its x
+  function syncSide(figure) {
+    figure.side = getSide(figure.x);
+    figure.offBeam = figure.side !== SIDES.PLANK;
   }
 
   function randomBetween(rng, min, max) {
@@ -63,7 +96,7 @@
     var margin = settings.DESPAWN_MARGIN;
 
     var x = isFiniteNumber(opts.x) ? opts.x : settings.SPAWN_X;
-    x = Math.min(Math.max(x, Config.PHYSICS.BEAM_MIN_X - margin), Config.PHYSICS.BEAM_MAX_X + margin);
+    x = Math.min(Math.max(x, settings.PLANK_LEFT_X - margin), settings.PLANK_RIGHT_X + margin);
 
     var direction = opts.direction
       ? (opts.direction > 0 ? 1 : -1)
@@ -76,12 +109,27 @@
       speed: isFiniteNumber(opts.speed) ? opts.speed : settings.CASUAL_WALK_SPEED,
       speedJitter: 1 + (crowd.rng() * 2 - 1) * settings.SPEED_JITTER,
       mass: settings.SILHOUETTE_MASS,
-      state: opts.state || STATES.WALKING,
-      offBeam: isOffBeam(x)
+      state: opts.state || STATES.WALKING
     };
+    syncSide(figure);
 
     crowd.figures.push(figure);
     return figure;
+  }
+
+  // Add SIZE_PER_SIDE idle figures to each side, spread over the strip between
+  // the plank edge and DESPAWN_MARGIN, facing the plank
+  function populateSides(crowd) {
+    var settings = Config.CROWD;
+    var count = settings.SIZE_PER_SIDE;
+
+    for (var i = 1; i <= count; i++) {
+      var offset = settings.DESPAWN_MARGIN * i / count;
+      spawn(crowd, { x: settings.PLANK_LEFT_X - offset, direction: 1, state: STATES.IDLE });
+      spawn(crowd, { x: settings.PLANK_RIGHT_X + offset, direction: -1, state: STATES.IDLE });
+    }
+
+    return crowd;
   }
 
   // Queue one wave: a shared direction, each member a little behind the last
@@ -128,8 +176,8 @@
       return crowd;
     }
 
-    var minX = Config.PHYSICS.BEAM_MIN_X;
-    var maxX = Config.PHYSICS.BEAM_MAX_X;
+    var minX = Config.CROWD.PLANK_LEFT_X;
+    var maxX = Config.CROWD.PLANK_RIGHT_X;
     var margin = Config.CROWD.DESPAWN_MARGIN;
     var figures = crowd.figures;
 
@@ -157,7 +205,7 @@
         }
       }
 
-      figure.offBeam = isOffBeam(figure.x);
+      syncSide(figure);
     }
 
     // After movement, so new arrivals start at the centre
@@ -166,10 +214,9 @@
     return crowd;
   }
 
-  // Only figures that are on the beam and in a crowd state carry weight
+  // Only figures that are on the beam and in a weighted state carry weight
   function isOnBeam(figure) {
-    return !figure.offBeam &&
-      (figure.state === STATES.WALKING || figure.state === STATES.STANDING || figure.state === STATES.LEAVING);
+    return !figure.offBeam && WEIGHTED_STATES.indexOf(figure.state) !== -1;
   }
 
   function getTotalMass(crowd) {
@@ -198,8 +245,11 @@
 
   Mediocrity.Crowd = {
     STATES: STATES,
+    SIDES: SIDES,
     createCrowd: createCrowd,
     spawn: spawn,
+    populateSides: populateSides,
+    getSide: getSide,
     update: update,
     getTotalMass: getTotalMass,
     getCenterOfMass: getCenterOfMass

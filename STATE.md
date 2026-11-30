@@ -15,6 +15,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 
 ## Written, not yet verified
 - Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends, `leaving` despawns past the margin. `update()` also runs commute waves (4-7 `leaving` figures every 12-18 s, from the centre toward one end, staggered 0.2-0.5 s). Tests (`node tests/crowd.test.js`, never run) cover the model, wave size/interval/exit end, mass `1.0` and the centre-of-gravity shift in `Physics.step`.
+- Plank sides (plan 181 step 4): every figure has `side` (`left`/`right`/`plank`, from x against `Config.CROWD.PLANK_LEFT_X`/`PLANK_RIGHT_X`, which also set the beam ends). `STATES` adds `idle`, `crossing`, `on-plank`, `jumping` (no movement yet); all but `jumping` weigh when on the plank. `Crowd.populateSides` adds `SIZE_PER_SIDE` (4) idle figures per side; the game does not call it yet.
 - Crowd weight in physics: `Physics.step(world, dt, crowd)` and `computeTorque(world, crowd)` take an optional `Mediocrity.Crowd` crowd (total mass at its centre of mass); `computeTorque` also returns `totalMass` and `centerOfGravity`. The caller runs `Crowd.update`.
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
 - Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving` swing legs and arms by distance walked and fade out past a beam end; `standing`/`sliding` hold a still pose. Not yet seen in a browser.
@@ -35,10 +36,12 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 ## Watch out for
 - Tuning: by hand estimate, even a 4-figure wave (mass `1.0` each) tips an unattended beam (about `1.5` torque tips it). Consider `SILHOUETTE_MASS` near `0.2`.
 - Keep `world.crowd === crowd.figures`: soft reset only slides off `world.crowd`.
+- Before calling `populateSides` in the game: soft reset would also slide side figures along the beam, the fresh crowd after it needs populating too, and `drawCrowd` does not yet place figures on the ground.
 - The level bubble moves toward the heavy (low) side so it matches the zone names, unlike a real spirit level.
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #185 Plan 181, step 4: Plank sides and crowd side model: claude_code, done; js/config.js, js/crowd.js, js/physics.js +1 more
 - #184 Plan 181, step 3: Sound mapping tests: claude_code, done; tests/sound.test.js, tests/sound_mapping.test.js
 - #183 Plan 181, step 2: Item impact sounds on drop: claude_code, done; index.html, js/config.js, js/data.js +3 more
 - #182 Plan 181, step 1: Impact sound notes per material: ollama, done; notes/impact_sounds.md
@@ -46,4 +49,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #180 Plan 171, step 9: Independent review: gemini, done
 - #179 Plan 171, step 8: Record crowd design and state (milestone 1): claude_code, done; decisions.md
 - #178 Plan 171, step 7: Crowd and physics tests: claude_code, done; tests/crowd.test.js
-- #177 Plan 171, step 6: Draw silhouettes: claude_code, done; js/renderer.js

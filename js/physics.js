@@ -441,7 +441,8 @@
 
     for (i = 0; i < world.crowd.length; i++) {
       var person = world.crowd[i];
-      if (person && person.state !== 'sliding' && person.state !== 'exited' && !person.offBeam) {
+      if (person && person.state !== 'sliding' && person.state !== 'exited' &&
+          person.state !== 'jumping' && !person.offBeam) {
         var mass = typeof person.mass === 'number' ? person.mass : p.CROWD_MASS;
         crowdTorque += mass * (typeof person.x === 'number' ? person.x : 0);
         totalMass += mass;

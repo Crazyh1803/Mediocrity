@@ -45,10 +45,13 @@
   var TIPPING_POINT_DEG = 18.0;
   var MAX_TILT_DEG = 22.0;
   var CROWD_MASS = 1.0;
+  // The two ends of the plank in normalized beam units
+  var PLANK_LEFT_X = -1.0;
+  var PLANK_RIGHT_X = 1.0;
 
   var PHYSICS = {
-    BEAM_MIN_X: -1.0,
-    BEAM_MAX_X: 1.0,
+    BEAM_MIN_X: PLANK_LEFT_X,
+    BEAM_MAX_X: PLANK_RIGHT_X,
     DROP_MIN_X: -0.92,
     DROP_MAX_X: 0.92,
 
@@ -95,7 +98,13 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
-    DESPAWN_MARGIN: 0.08 // Distance past either beam end before removal
+    DESPAWN_MARGIN: 0.08, // Distance past either beam end before removal
+
+    // Sides: x < PLANK_LEFT_X is left of the plank, x > PLANK_RIGHT_X is right
+    // of it, and anything between (edges included) is on the plank
+    PLANK_LEFT_X: PLANK_LEFT_X,
+    PLANK_RIGHT_X: PLANK_RIGHT_X,
+    SIZE_PER_SIDE: 4 // Members Crowd.populateSides places on each side
   };
 
   var WEIGHT_TIERS = {
