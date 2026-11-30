@@ -313,10 +313,22 @@ test('every state but jumping weighs on the plank, in both mass readouts', () =>
 const SPACING = SETTINGS.MIN_SPACING;
 const OUTERMOST = SETTINGS.PLANK_RIGHT_X + 2 * SETTINGS.SIZE_PER_SIDE * SPACING;
 
+// Runs fn with that JUMP_CHANCE, then restores the configured one
+function withJumpChance(chance, fn) {
+  const configured = SETTINGS.JUMP_CHANCE;
+  SETTINGS.JUMP_CHANCE = chance;
+  try {
+    fn();
+  } finally {
+    SETTINGS.JUMP_CHANCE = configured;
+  }
+}
+
+// Spacing does not apply to a figure in the air
 function assertCrossersApart(crowd, when) {
   for (const crosser of crowd.figures.filter((f) => f.state === Crowd.STATES.CROSSING)) {
     for (const other of crowd.figures) {
-      if (other !== crosser) {
+      if (other !== crosser && other.state !== Crowd.STATES.JUMPING) {
         const gap = Math.abs(other.x - crosser.x);
         assert.ok(gap >= SPACING - 1e-9, 'figures ' + crosser.id + '/' + other.id + ' gap ' + gap + ' at ' + when);
       }
@@ -325,7 +337,8 @@ function assertCrossersApart(crowd, when) {
 }
 
 function assertApart(figures, when) {
-  const xs = figures.map((f) => f.x).sort((a, b) => a - b);
+  const grounded = figures.filter((f) => f.state !== Crowd.STATES.JUMPING);
+  const xs = grounded.map((f) => f.x).sort((a, b) => a - b);
   for (let i = 1; i < xs.length; i++) {
     assert.ok(xs[i] - xs[i - 1] >= SPACING - 1e-9, 'gap ' + (xs[i] - xs[i - 1]) + ' at ' + when);
   }
@@ -434,9 +447,9 @@ test('nobody sets off while a commuter is out, and a due wave waits for crossers
   assert.ok(crowd.figures.length + crowd.pending.length > 1, 'the held wave started');
 });
 
-test('over a long run crossers never overlap, and crossings and waves both continue', () => {
+function runLong(seeds) {
   const { CROSSING } = Crowd.STATES;
-  for (const seed of [1, 2, 3, 4, 5]) {
+  for (const seed of seeds) {
     const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
     const members = Array.from(crowd.figures);
     const arrivals = { left: 0, right: 0 };
@@ -475,12 +488,20 @@ test('over a long run crossers never overlap, and crossings and waves both conti
     assert.ok(most > 1, 'seed ' + seed + ': never more than one crosser');
     assert.ok(members.every((f) => crowd.figures.includes(f)));
   }
+}
+
+test('over a long run crossers never overlap, and crossings and waves both continue', () => {
+  runLong([1, 2, 3, 4, 5]);
+});
+
+test('the same holds when every stopped member tries to jump', () => {
+  withJumpChance(1, () => runLong([1, 2, 3, 4, 5]));
 });
 
 // -----------------------------------------------------------------------------
 // Plank occupancy
 // -----------------------------------------------------------------------------
-test('a crosser stops on the wood, stays until its time is up, then walks on', () => {
+test('a crosser stops on the wood, stays until its time is up, then walks on', () => withJumpChance(0, () => {
   const { IDLE, CROSSING, ON_PLANK } = Crowd.STATES;
   // 0.25 is below PLANK_STOP_CHANCE, so the crosser stops on the way
   const crowd = Crowd.createCrowd({ rng: () => 0.25 });
@@ -513,9 +534,9 @@ test('a crosser stops on the wood, stays until its time is up, then walks on', (
   }
   assert.equal(figure.side, Crowd.SIDES.RIGHT);
   assert.equal(Crowd.getOccupancy(crowd), 0);
-});
+}));
 
-test('a full plank queues the rest at the edge, and every member gets across', () => {
+test('a full plank queues the rest at the edge, and every member gets across', () => withJumpChance(0, () => {
   for (const from of [-1, 1]) {
     // Everyone stops on the way
     const crowd = Crowd.createCrowd({ rng: () => 0.25 });
@@ -549,7 +570,116 @@ test('a full plank queues the rest at the edge, and every member gets across', (
     assert.equal(most, SETTINGS.MAX_ON_PLANK);
     assert.ok(queuedAtEdge);
   }
+}));
+
+// -----------------------------------------------------------------------------
+// Jumping off the plank
+// -----------------------------------------------------------------------------
+// One member that sets off from that side and has just stopped on the plank.
+// An rng of 0.25 puts the stop left of the middle, so a jump goes left
+function stoppedMember(from) {
+  const crowd = Crowd.createCrowd({ rng: () => 0.25 });
+  crowd.timeToNextWave = 1e6;
+  const figure = ready(crowd, from, 1);
+  for (let i = 0; figure.state !== Crowd.STATES.ON_PLANK; i++) {
+    assert.ok(i * STEP < 60, 'never stopped');
+    Crowd.update(crowd, STEP);
+  }
+  assert.ok(figure.x < 0);
+  return { crowd, figure };
+}
+
+test('a jump arc is ballistic under the physics gravity and ends on its target', () => {
+  const arc = Physics.createJumpArc(-0.5, 0.05, -1.2, Config.PHYSICS.GROUND_Y, 0.7, Config.PHYSICS);
+  const at = (t) => Physics.getJumpArcPoint(arc, t);
+  near(at(0).x, -0.5);
+  near(at(0).y, 0.05);
+
+  const h = arc.duration / 10;
+  for (let i = 1; i < 9; i++) {
+    near((at((i + 1) * h).y - 2 * at(i * h).y + at((i - 1) * h).y) / (h * h), -Config.PHYSICS.DROP_GRAVITY);
+    near(at((i + 1) * h).x - at(i * h).x, arc.vx * h);
+  }
+  assert.ok(at(h).y > 0.05, 'rises first');
+  near(at(arc.duration - 1e-6).x, at(arc.duration).x - arc.vx * 1e-6);
+  assert.ok(Math.abs(at(arc.duration - 1e-6).y - Config.PHYSICS.GROUND_Y) < 1e-4, 'meets the ground');
+  assert.equal(at(arc.duration + 1).x, -1.2);
+  assert.equal(at(arc.duration + 1).y, Config.PHYSICS.GROUND_Y);
+  assert.equal(at(arc.duration + 1).landed, true);
 });
+
+test('the ground lies below the plank ends at the tipping angle', () => {
+  assert.ok(Config.PHYSICS.GROUND_Y < -Math.sin(Config.PHYSICS.TIPPING_POINT_RAD));
+});
+
+test('a jumper flies to the ground on the side it jumps toward and is idle there', () => withJumpChance(1, () => {
+  const { IDLE, CROSSING, ON_PLANK, JUMPING } = Crowd.STATES;
+  // From the left it jumps back; from the right it jumps ahead
+  for (const from of [-1, 1]) {
+    const { crowd, figure } = stoppedMember(from);
+    const spot = figure.x;
+    const tilt = 0.1;
+
+    Crowd.update(crowd, figure.stayTime - STEP, tilt);
+    assert.equal(figure.state, ON_PLANK);
+    Crowd.update(crowd, 2 * STEP, tilt);
+    assert.equal(figure.state, JUMPING);
+    assert.equal(figure.x, spot);
+    near(figure.y, -spot * Math.sin(tilt));
+    assert.equal(figure.direction, -1);
+    assert.equal(Crowd.getOccupancy(crowd), 0);
+    assert.equal(Crowd.getTotalMass(crowd), 0);
+
+    const start = figure.y;
+    let top = start;
+    for (let i = 0; figure.state === JUMPING; i++) {
+      assert.ok(i * STEP < 5, 'never landed');
+      const x = figure.x;
+      Crowd.update(crowd, STEP);
+      assert.ok(figure.x < x, 'moves toward the left side');
+      top = Math.max(top, figure.y);
+    }
+    assert.ok(top > start);
+    assert.equal(figure.state, IDLE);
+    assert.equal(figure.side, Crowd.SIDES.LEFT);
+    near(figure.x, -OUTERMOST);
+    assert.equal(figure.y, Config.PHYSICS.GROUND_Y);
+    assert.equal(figure.direction, 1);
+    assert.ok(figure.restTime >= SETTINGS.CROSS_WAIT_MIN_SEC);
+
+    // Idle behaviour resumes: it waits, then sets off and steps back onto the wood
+    Crowd.update(crowd, SETTINGS.CROSS_WAIT_MIN_SEC / 2);
+    near(figure.x, -OUTERMOST);
+    figure.restTime = 0;
+    Crowd.update(crowd, STEP);
+    assert.equal(figure.state, CROSSING);
+    for (let i = 0; figure.side !== Crowd.SIDES.PLANK; i++) {
+      assert.ok(i * STEP < 20, 'never reached the plank');
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(figure.y, undefined);
+  }
+}));
+
+test('a member that does not jump stays put until its stop ends', () => withJumpChance(0, () => {
+  const { crowd, figure } = stoppedMember(-1);
+  const spot = figure.x;
+  while (figure.stayTime > STEP) {
+    Crowd.update(crowd, STEP);
+    assert.equal(figure.state, Crowd.STATES.ON_PLANK);
+    assert.equal(figure.x, spot);
+    assert.equal(figure.y, undefined);
+  }
+}));
+
+test('with no room to land, a would-be jumper walks on', () => withJumpChance(1, () => {
+  const { crowd, figure } = stoppedMember(-1);
+  const waiting = ready(crowd, -1, 1);
+  waiting.restTime = 1000;
+
+  Crowd.update(crowd, figure.stayTime + STEP);
+  assert.equal(figure.state, Crowd.STATES.CROSSING);
+}));
 
 // -----------------------------------------------------------------------------
 // Specified values (literals, so a config change cannot pass unnoticed)

@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  // Crowd silhouettes. Requires config.js to be loaded first.
+  // Crowd silhouettes. Requires config.js, then physics.js, to be loaded first.
   //
   // Every figure has a side ('left' of the plank, 'right' of it, or on the
   // 'plank'), kept in step with its x. offBeam is true for left and right.
@@ -11,8 +11,9 @@
   //   leaving  - walks past the end, removed once beyond DESPAWN_MARGIN
   //   idle     - waits on a side, then crosses (see below)
   //   crossing - walks to its spot on the other side, then is idle again
-  //   on-plank - stands where it stopped while crossing, then walks on
-  //   standing, jumping - update() does not move them
+  //   on-plank - stands where it stopped while crossing, then walks on or jumps
+  //   jumping  - flies off the plank, then is idle on the side it landed on
+  //   standing - update() does not move them
   // A figure on the plank weighs on the beam unless it is jumping. Figures in
   // any unlisted state (physics.js sets 'sliding' during a soft reset) are left
   // alone and not counted in the mass readouts.
@@ -42,6 +43,14 @@
   //   - while crossers from its side are out, ready members queue at its edge.
   //     They stand where arrivals would land, so they all set off before the
   //     other side or a commute wave gets a turn
+  //
+  // Jumping: when its stop ends, a member jumps with chance JUMP_CHANCE toward
+  // the nearer plank end, on a Physics.createJumpArc arc to the ground. Jumping
+  // ahead, it lands on the spot it was walking to; jumping back, just in front
+  // of those on the side it came from. Otherwise it stays on its way. It also
+  // walks on if the landing spot is not clear or someone else is in the air.
+  // While anyone is in the air, nobody sets off, queues up or starts a wave.
+  // Only a landed member has a height (y), until it steps onto the plank.
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -130,6 +139,11 @@
       isFiniteNumber(figure.targetX);
   }
 
+  // In the middle of a jump (a figure merely spawned as 'jumping' is not)
+  function isAirborne(figure) {
+    return figure.state === STATES.JUMPING && Boolean(figure.jump);
+  }
+
   // Direction of travel for a crossing that starts on that side
   function getCrossDirection(from) {
     return from === SIDES.LEFT ? 1 : -1;
@@ -156,6 +170,11 @@
     var room = Math.max(0, (limit - figure.x) * direction);
     figure.x += direction * Math.min(figure.speed * figure.speedJitter * dt, room);
     syncSide(figure);
+    if (figure.side === SIDES.PLANK) {
+      // Back on the wood: drop the ground height left by an earlier jump
+      delete figure.y;
+      delete figure.rotation;
+    }
   }
 
   // Side members on the plank or committed to it: set off, not yet off the far edge
@@ -249,9 +268,102 @@
     }
   }
 
+  // Offset of the free spot just in front of everyone on a side or heading to it,
+  // or null if there is no room before the plank edge
+  function getFreeOffset(crowd, side) {
+    var spacing = Config.CROWD.MIN_SPACING;
+    // Nearest taken spot, starting one past the outermost
+    var taken = getSideDepth() + spacing;
+
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (isInTransit(figure)) {
+        if (getSide(figure.targetX) === side) {
+          taken = Math.min(taken, getSideOffset(figure.targetX, side));
+        }
+      } else if (figure.state !== STATES.LEAVING && figure.side === side) {
+        taken = Math.min(taken, getSideOffset(figure.x, side));
+      }
+    }
+
+    var offset = taken - spacing;
+    return offset >= spacing - EPSILON ? offset : null;
+  }
+
+  // True if nobody but commuters stands within MIN_SPACING of x, or will walk
+  // that close on the way to its spot
+  function isLandingClear(crowd, jumper, x) {
+    return crowd.figures.every(function (other) {
+      if (other === jumper || other.state === STATES.LEAVING) {
+        return true;
+      }
+      var end = isInTransit(other) ? other.targetX : other.x;
+      var gap = Math.max(Math.min(other.x, end) - x, x - Math.max(other.x, end));
+      return gap >= Config.CROWD.MIN_SPACING - EPSILON;
+    });
+  }
+
+  // Send a member off the nearer plank end. thetaRad is the beam tilt, which sets
+  // the take-off height. Returns false, changing nothing, if it cannot jump now.
+  function startJump(crowd, figure, thetaRad) {
+    if (crowd.figures.some(isAirborne)) {
+      return false;
+    }
+    var middle = (Config.CROWD.PLANK_LEFT_X + Config.CROWD.PLANK_RIGHT_X) / 2;
+    var side = figure.x < middle ? SIDES.LEFT : SIDES.RIGHT;
+    var landX = figure.targetX;
+    if (getSide(landX) !== side) {
+      var offset = getFreeOffset(crowd, side);
+      if (offset === null) {
+        return false;
+      }
+      landX = getSideX(side, offset);
+    }
+    if (!isLandingClear(crowd, figure, landX)) {
+      return false;
+    }
+
+    var physics = Mediocrity.Physics;
+    var startY = -figure.x * Math.sin(thetaRad);
+    figure.jump = {
+      arc: physics.createJumpArc(figure.x, startY, landX, Config.PHYSICS.GROUND_Y,
+        Config.CROWD.JUMP_UP_SPEED, Config.PHYSICS),
+      elapsed: 0
+    };
+    figure.state = STATES.JUMPING;
+    figure.direction = side === SIDES.LEFT ? -1 : 1;
+    figure.y = startY;
+    figure.rotation = 0; // upright, not tilted with the beam
+    delete figure.targetX;
+    return true;
+  }
+
+  // Fly jumpers along their arcs; one that lands settles on that side
+  function moveJumpers(crowd, dt) {
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (!isAirborne(figure)) {
+        continue;
+      }
+      figure.jump.elapsed += dt;
+      var point = Mediocrity.Physics.getJumpArcPoint(figure.jump.arc, figure.jump.elapsed);
+      figure.x = point.x;
+      figure.y = point.y;
+      syncSide(figure);
+
+      if (point.landed) {
+        // Face the plank and start a new wait
+        figure.direction = figure.side === SIDES.LEFT ? 1 : -1;
+        figure.state = STATES.IDLE;
+        figure.restTime = nextCrossWait(crowd.rng);
+        delete figure.jump;
+      }
+    }
+  }
+
   // Walk crossers toward their spots, none closer than MIN_SPACING to the one
   // ahead, and run the clock for those standing on the plank
-  function moveCrossers(crowd, dt) {
+  function moveCrossers(crowd, dt, thetaRad) {
     var transit = crowd.figures.filter(isInTransit);
     if (transit.length === 0) {
       return;
@@ -268,8 +380,11 @@
         if (figure.stayTime > 0) {
           continue;
         }
-        figure.state = STATES.CROSSING;
         delete figure.stayTime;
+        if (crowd.rng() < Config.CROWD.JUMP_CHANCE && startJump(crowd, figure, thetaRad)) {
+          continue;
+        }
+        figure.state = STATES.CROSSING;
       }
 
       var stopping = isFiniteNumber(figure.stopX);
@@ -318,7 +433,8 @@
   // and queue just short of the edge. Not otherwise: arrivals need that room.
   function moveQueue(crowd, dt, turn) {
     var transit = crowd.figures.filter(isInTransit);
-    if (!turn || transit.length === 0) {
+    // Not during a jump either: the queue could walk into the landing spot
+    if (!turn || transit.length === 0 || crowd.figures.some(isAirborne)) {
       return;
     }
     var direction = getCrossDirection(turn.side);
@@ -352,38 +468,28 @@
   // done waiting, to the next spot across. Returns null if that member is not
   // ready; fits is false if there is no free spot.
   function findCrossing(crowd, from) {
-    var spacing = Config.CROWD.MIN_SPACING;
     var to = from === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
     var front = null;
     var frontOffset = Infinity;
-    // Nearest taken spot across, starting one past the outermost
-    var taken = getSideDepth() + spacing;
 
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
-      if (isInTransit(figure)) {
-        if (getSide(figure.targetX) === to) {
-          taken = Math.min(taken, getSideOffset(figure.targetX, to));
-        }
-      } else if (figure.state !== STATES.LEAVING) {
-        if (figure.side === from && getSideOffset(figure.x, from) < frontOffset) {
-          front = figure;
-          frontOffset = getSideOffset(figure.x, from);
-        } else if (figure.side === to) {
-          taken = Math.min(taken, getSideOffset(figure.x, to));
-        }
+      if (!isInTransit(figure) && figure.state !== STATES.LEAVING &&
+          figure.side === from && getSideOffset(figure.x, from) < frontOffset) {
+        front = figure;
+        frontOffset = getSideOffset(figure.x, from);
       }
     }
 
     if (!front || front.state !== STATES.IDLE || !(front.restTime <= 0)) {
       return null;
     }
-    var offset = taken - spacing;
+    var offset = getFreeOffset(crowd, to);
     return {
       figure: front,
       direction: getCrossDirection(from),
-      targetX: getSideX(to, offset),
-      fits: offset >= spacing - EPSILON
+      targetX: offset === null ? null : getSideX(to, offset),
+      fits: offset !== null
     };
   }
 
@@ -395,7 +501,7 @@
       return figure.state === STATES.WALKING || (figure.side === SIDES.PLANK &&
         !isInTransit(figure) && figure.state !== STATES.LEAVING);
     });
-    if (!turn || blocked) {
+    if (!turn || blocked || crowd.figures.some(isAirborne)) {
       return null;
     }
 
@@ -446,7 +552,7 @@
 
   // Run the wave timer and put any members now due at the beam centre. A due
   // wave is held while any side member is on its way across (stops included) or
-  // the next crossing goes first.
+  // in the air, or while the next crossing goes first.
   function updateWaves(crowd, dt, nextCrossing) {
     var pending = crowd.pending;
     var i;
@@ -458,7 +564,7 @@
     // At most one new wave per step, so a long dt cannot pile waves up
     crowd.timeToNextWave -= dt;
     if (crowd.timeToNextWave <= 0 && !crowd.figures.some(isInTransit) &&
-        isWaveFirst(crowd, nextCrossing)) {
+        !crowd.figures.some(isAirborne) && isWaveFirst(crowd, nextCrossing)) {
       queueWave(crowd);
       crowd.timeToNextWave = nextWaveInterval(crowd.rng);
     }
@@ -472,10 +578,12 @@
     }
   }
 
-  function update(crowd, dt) {
+  // thetaRad (optional): beam tilt, used for the take-off height of a jump
+  function update(crowd, dt, thetaRad) {
     if (!isFiniteNumber(dt) || dt <= 0) {
       return crowd;
     }
+    var theta = isFiniteNumber(thetaRad) ? thetaRad : 0;
 
     var minX = Config.CROWD.PLANK_LEFT_X;
     var maxX = Config.CROWD.PLANK_RIGHT_X;
@@ -510,7 +618,9 @@
     }
 
     updateWaits(crowd, dt);
-    moveCrossers(crowd, dt);
+    // Before moveCrossers, so a jump that starts now begins at its take-off point
+    moveJumpers(crowd, dt);
+    moveCrossers(crowd, dt, theta);
     var turn = getTurn(crowd);
     moveQueue(crowd, dt, turn);
     var nextCrossing = getNextCrossing(crowd, turn);

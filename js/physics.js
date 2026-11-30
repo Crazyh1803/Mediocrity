@@ -67,6 +67,7 @@
     MAX_ANGULAR_VEL: 2.2,
     DROP_START_Y: 0.78,
     DROP_GRAVITY: 2.6,
+    GROUND_Y: -0.32,
     SETTLE_DURATION: 0.22,
     SOFT_RESET_DURATION: 1.5,
     SLIDE_GRAVITY: 2.8,
@@ -183,6 +184,40 @@
       return thetaRad < 0 ? ZONES.SLACKERS : ZONES.OVERACHIEVERS;
     }
     return ZONES.TIPPING;
+  }
+
+  // Ballistic arc (+y = up) from one point down to a lower one, under
+  // DROP_GRAVITY. upSpeed (>= 0) is the take-off speed; the flight time and the
+  // constant horizontal speed follow from it.
+  function createJumpArc(fromX, fromY, toX, toY, upSpeed, params) {
+    var p = params || Config.PHYSICS || DEFAULT_PARAMS;
+    var g = p.DROP_GRAVITY;
+    var landingSpeed = Math.sqrt(Math.max(0, upSpeed * upSpeed + 2 * g * (fromY - toY)));
+    var duration = Math.max((upSpeed + landingSpeed) / g, EPSILON);
+
+    return {
+      fromX: fromX,
+      fromY: fromY,
+      toX: toX,
+      toY: toY,
+      vx: (toX - fromX) / duration,
+      vy: upSpeed,
+      gravity: g,
+      duration: duration
+    };
+  }
+
+  // Position t seconds after take-off; rests on the end point once landed
+  function getJumpArcPoint(arc, t) {
+    if (t >= arc.duration - EPSILON) {
+      return { x: arc.toX, y: arc.toY, landed: true };
+    }
+    var s = Math.max(0, t);
+    return {
+      x: arc.fromX + arc.vx * s,
+      y: arc.fromY + arc.vy * s - 0.5 * arc.gravity * s * s,
+      landed: false
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -903,6 +938,8 @@
     easeInOutCubic: easeInOutCubic,
     getWeightTier: getWeightTier,
     getBeamSurfaceY: getBeamSurfaceY,
+    createJumpArc: createJumpArc,
+    getJumpArcPoint: getJumpArcPoint,
     classifyZone: classifyZone,
 
     createWorld: createWorld,

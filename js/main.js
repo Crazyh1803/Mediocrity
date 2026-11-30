@@ -602,7 +602,7 @@
       // Crowd.update also runs the commute-wave spawner. Both are held during a
       // soft reset so nobody new walks onto the beam while it clears.
       if (crowd && !wasResetting) {
-        Mediocrity.Crowd.update(crowd, dt);
+        Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0);
       }
 
       Mediocrity.Physics.step(world, dt, crowd);

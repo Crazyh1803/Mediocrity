@@ -72,6 +72,9 @@
     // Drop and soft-reset timing
     DROP_START_Y: 0.78,
     DROP_GRAVITY: 2.6,
+    // Height of the ground beside the plank (+y = up, 0 = fulcrum). Keep it below
+    // the lower plank end at TIPPING_POINT_DEG
+    GROUND_Y: -0.32,
     SETTLE_DURATION: 0.22,
     SOFT_RESET_DURATION: 1.5,
     SLIDE_GRAVITY: 2.8,
@@ -120,7 +123,12 @@
     // Chance that a crosser stops once on the way, and how long it then stands
     PLANK_STOP_CHANCE: 0.5,
     PLANK_STAY_MIN_SEC: 2.0,
-    PLANK_STAY_MAX_SEC: 6.0
+    PLANK_STAY_MAX_SEC: 6.0,
+
+    // Chance (0 to 1) that a member who stopped on the plank jumps off when its
+    // stop ends, instead of walking on
+    JUMP_CHANCE: 0.3,
+    JUMP_UP_SPEED: 0.7 // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
   };
 
   var WEIGHT_TIERS = {
