@@ -88,6 +88,7 @@
 
     CASUAL_WALK_SPEED: 0.09,
     BRISK_WALK_SPEED: 0.18, // Reserved for later milestones
+    SPEED_JITTER: 0.15, // Each figure's pace varies by up to this fraction
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
