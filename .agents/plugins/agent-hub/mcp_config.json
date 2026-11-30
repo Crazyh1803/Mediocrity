@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "agent-hub": {
+      "command": "C:/Users/dwhit/AgentHub/.venv/Scripts/python.exe",
+      "args": [
+        "-m",
+        "app.mcp_server",
+        "C:/Users/dwhit/AgentHubProjects/Mediocrity",
+        "--agent",
+        "gemini"
+      ],
+      "env": {
+        "PYTHONPATH": "C:/Users/dwhit/AgentHub"
+      }
+    }
+  }
+}
