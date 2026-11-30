@@ -9,6 +9,9 @@
   //   standing - does not move
   // Figures in any other state (physics.js sets 'sliding' during a soft reset)
   // are left alone and not counted in the mass readouts.
+  //
+  // Commute waves: update() runs a timer that sends a small group of 'leaving'
+  // figures from the beam centre toward one end, entering one after another.
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -27,13 +30,28 @@
     return x < Config.PHYSICS.BEAM_MIN_X || x > Config.PHYSICS.BEAM_MAX_X;
   }
 
+  function randomBetween(rng, min, max) {
+    return min + rng() * (max - min);
+  }
+
+  function randomDirection(rng) {
+    return rng() < 0.5 ? -1 : 1;
+  }
+
+  function nextWaveInterval(rng) {
+    return randomBetween(rng, Config.CROWD.WAVE_INTERVAL_MIN_SEC, Config.CROWD.WAVE_INTERVAL_MAX_SEC);
+  }
+
   // options.rng: function returning a number in [0, 1); defaults to Math.random
   function createCrowd(options) {
     var opts = options || {};
+    var rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
     return {
-      rng: typeof opts.rng === 'function' ? opts.rng : Math.random,
+      rng: rng,
       nextId: 1,
-      figures: [] // Mutated in place, so the array can be shared
+      figures: [], // Mutated in place, so the array can be shared
+      timeToNextWave: nextWaveInterval(rng),
+      pending: [] // Wave members not yet on the beam: { delay, direction }
     };
   }
 
@@ -49,7 +67,7 @@
 
     var direction = opts.direction
       ? (opts.direction > 0 ? 1 : -1)
-      : (crowd.rng() < 0.5 ? -1 : 1);
+      : randomDirection(crowd.rng);
 
     var figure = {
       id: crowd.nextId++,
@@ -64,6 +82,45 @@
 
     crowd.figures.push(figure);
     return figure;
+  }
+
+  // Queue one wave: a shared direction, each member a little behind the last
+  function queueWave(crowd) {
+    var settings = Config.CROWD;
+    var sizes = settings.WAVE_SIZE_MAX - settings.WAVE_SIZE_MIN + 1;
+    var size = settings.WAVE_SIZE_MIN + Math.floor(crowd.rng() * sizes);
+    var direction = randomDirection(crowd.rng);
+    var delay = 0;
+
+    for (var i = 0; i < size; i++) {
+      crowd.pending.push({ delay: delay, direction: direction });
+      delay += randomBetween(crowd.rng, settings.WAVE_STAGGER_MIN_SEC, settings.WAVE_STAGGER_MAX_SEC);
+    }
+  }
+
+  // Run the wave timer and put any members now due at the beam centre
+  function updateWaves(crowd, dt) {
+    var pending = crowd.pending;
+    var i;
+
+    for (i = 0; i < pending.length; i++) {
+      pending[i].delay -= dt;
+    }
+
+    // At most one new wave per step, so a long dt cannot pile waves up
+    crowd.timeToNextWave -= dt;
+    if (crowd.timeToNextWave <= 0) {
+      queueWave(crowd);
+      crowd.timeToNextWave = nextWaveInterval(crowd.rng);
+    }
+
+    for (i = 0; i < pending.length; i++) {
+      if (pending[i].delay <= 0) {
+        spawn(crowd, { direction: pending[i].direction, state: STATES.LEAVING });
+        pending.splice(i, 1);
+        i--;
+      }
+    }
   }
 
   function update(crowd, dt) {
@@ -102,6 +159,9 @@
 
       figure.offBeam = isOffBeam(figure.x);
     }
+
+    // After movement, so new arrivals start at the centre
+    updateWaves(crowd, dt);
 
     return crowd;
   }

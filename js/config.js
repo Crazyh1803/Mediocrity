@@ -85,6 +85,9 @@
     WAVE_INTERVAL_MAX_SEC: 18.0,
     WAVE_SIZE_MIN: 4,
     WAVE_SIZE_MAX: 7,
+    // Gap between one figure and the next within a wave, random per figure
+    WAVE_STAGGER_MIN_SEC: 0.2,
+    WAVE_STAGGER_MAX_SEC: 0.5,
 
     CASUAL_WALK_SPEED: 0.09,
     BRISK_WALK_SPEED: 0.18, // Reserved for later milestones

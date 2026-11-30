@@ -14,7 +14,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6).
 
 ## Written, not yet verified
-- Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends, `leaving` despawns past the margin. Loaded by `index.html` but not wired into `main.js`. Tests: `node tests/crowd.test.js`.
+- Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends, `leaving` despawns past the margin. `update()` also runs commute waves (4-7 `leaving` figures every 12-18 s, from the centre toward one end, staggered 0.2-0.5 s). Loaded by `index.html` but not wired into `main.js`. Tests: `node tests/crowd.test.js`.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble, drift tags and status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button stub (`state.muted`, `HUD.onMuteChange`, optional `Mediocrity.Audio.setMuted`).
 
 - `tests/physics.test.js` (`node tests/physics.test.js`, no dependencies): torque, damping, mass tiers, zones, soft reset, playtime clock, and classic-script/`file://` checks on `index.html` and `js/*.js`.
@@ -32,6 +32,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #174 Plan 171, step 3: Commute wave spawner: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #173 Plan 171, step 2: Silhouette entity and state machine: claude_code, done; index.html, js/config.js, js/crowd.js +1 more
 - #172 Plan 171, step 1: Crowd config constants: claude_code, done; js/config.js
 - #171 Plan: Integrate the 1. The Living Crowd: Tiny silhouetted figures: claude_code, done
@@ -39,4 +40,3 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - #169 Plan 159, step 9: Physics unit tests and file:// checks (milestone 1): claude_code, done; js/physics.js, tests/physics.test.js
 - #168 Plan 159, step 8: Spirit-level indicator and minimalist HUD: claude_code, done; index.html, js/data.js, js/hud.js +1 more
 - #167 Plan 159, step 7: Desktop and touch drop controls: gemini, done; index.html, js/config.js, js/input.js +1 more
-- #166 Plan 159, step 6: Beam, fulcrum, and placeholder object renderer: gemini, done; index.html, js/renderer.js

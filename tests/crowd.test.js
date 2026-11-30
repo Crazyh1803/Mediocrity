@@ -142,6 +142,97 @@ test('despawning one figure does not skip the others', () => {
   near(stays.x, 0.1);
 });
 
+const STEP = Config.LOOP.FIXED_DT;
+
+// Steps the crowd and records every figure as it first appears
+function runWaves(crowd, seconds) {
+  const seen = new Set();
+  const arrivals = [];
+  for (let i = 1; i <= Math.round(seconds / STEP); i++) {
+    Crowd.update(crowd, STEP);
+    for (const figure of crowd.figures) {
+      if (!seen.has(figure.id)) {
+        seen.add(figure.id);
+        arrivals.push({ time: i * STEP, ...figure });
+      }
+    }
+  }
+  return arrivals;
+}
+
+// Splits arrivals wherever the gap is too long to be stagger within one wave
+function groupWaves(arrivals) {
+  const waves = [];
+  let last = -Infinity;
+  for (const arrival of arrivals) {
+    if (arrival.time - last > SETTINGS.WAVE_STAGGER_MAX_SEC + 2 * STEP) {
+      waves.push([]);
+    }
+    waves[waves.length - 1].push(arrival);
+    last = arrival.time;
+  }
+  return waves;
+}
+
+test('commute waves arrive on schedule, staggered, all heading one way', () => {
+  const crowd = Crowd.createCrowd({ rng: seeded(11) });
+  const waves = groupWaves(runWaves(crowd, 600));
+  // The run may cut the final wave short
+  waves.pop();
+  assert.ok(waves.length > 30);
+
+  const first = waves[0][0].time;
+  assert.ok(first >= SETTINGS.WAVE_INTERVAL_MIN_SEC - STEP);
+  assert.ok(first <= SETTINGS.WAVE_INTERVAL_MAX_SEC + STEP);
+
+  waves.forEach((wave, index) => {
+    assert.ok(wave.length >= SETTINGS.WAVE_SIZE_MIN && wave.length <= SETTINGS.WAVE_SIZE_MAX);
+    assert.equal(new Set(wave.map((f) => f.direction)).size, 1);
+    assert.ok(new Set(wave.map((f) => f.speedJitter)).size > 1);
+
+    wave.forEach((figure, i) => {
+      assert.equal(figure.x, SETTINGS.SPAWN_X);
+      assert.equal(figure.speed, SETTINGS.CASUAL_WALK_SPEED);
+      assert.equal(figure.state, LEAVING);
+      if (i > 0) {
+        const gap = figure.time - wave[i - 1].time;
+        assert.ok(gap >= SETTINGS.WAVE_STAGGER_MIN_SEC - STEP - 1e-9, 'gap ' + gap);
+        assert.ok(gap <= SETTINGS.WAVE_STAGGER_MAX_SEC + STEP + 1e-9, 'gap ' + gap);
+      }
+    });
+
+    if (index > 0) {
+      const interval = wave[0].time - waves[index - 1][0].time;
+      assert.ok(interval >= SETTINGS.WAVE_INTERVAL_MIN_SEC - STEP, 'interval ' + interval);
+      assert.ok(interval <= SETTINGS.WAVE_INTERVAL_MAX_SEC + STEP, 'interval ' + interval);
+    }
+  });
+
+  assert.deepEqual(new Set(waves.map((w) => w[0].direction)), new Set([-1, 1]));
+  assert.ok(new Set(waves.map((w) => w.length)).size > 1);
+});
+
+test('commuters are removed after walking off the beam', () => {
+  const crowd = Crowd.createCrowd({ rng: seeded(3) });
+  const arrivals = runWaves(crowd, 300);
+  const slowest = SETTINGS.CASUAL_WALK_SPEED * (1 - SETTINGS.SPEED_JITTER);
+  const longestWalk = (Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN) / slowest;
+  const alive = new Set(crowd.figures.map((f) => f.id));
+
+  const old = arrivals.filter((f) => 300 - f.time > longestWalk + STEP);
+  assert.ok(old.length > 0);
+  assert.ok(old.every((f) => !alive.has(f.id)));
+  assert.ok(crowd.figures.every((f) => Math.abs(f.x) <= Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN));
+});
+
+test('one long step starts at most one wave', () => {
+  const crowd = steadyCrowd();
+  Crowd.update(crowd, 1000);
+  assert.equal(crowd.figures.length, 1);
+  assert.ok(crowd.figures.length + crowd.pending.length <= SETTINGS.WAVE_SIZE_MAX);
+  assert.ok(crowd.timeToNextWave >= SETTINGS.WAVE_INTERVAL_MIN_SEC);
+});
+
 test('total mass and centre of mass', () => {
   const crowd = steadyCrowd();
   assert.equal(Crowd.getTotalMass(crowd), 0);
