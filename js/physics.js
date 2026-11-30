@@ -306,6 +306,7 @@
     world.isTipping = false;
     world.driftSide = 0;
     world.clockTicking = true;
+    world.goldenMeanStreak = 0;
 
     world.objects.length = 0;
     world.crowd.length = 0;
@@ -843,6 +844,7 @@
       world.goldenMeanStreak += dt;
       world.clockTicking = true;
     } else {
+      world.goldenMeanStreak = 0;
       world.clockTicking = false;
     }
   }
