@@ -324,6 +324,13 @@ function assertCrossersApart(crowd, when) {
   }
 }
 
+function assertApart(figures, when) {
+  const xs = figures.map((f) => f.x).sort((a, b) => a - b);
+  for (let i = 1; i < xs.length; i++) {
+    assert.ok(xs[i] - xs[i - 1] >= SPACING - 1e-9, 'gap ' + (xs[i] - xs[i - 1]) + ' at ' + when);
+  }
+}
+
 // An idle side member, `spots` places out, that is ready to cross at once
 function ready(crowd, side, spots, options) {
   const x = side * (SETTINGS.PLANK_RIGHT_X + spots * SPACING);
@@ -440,13 +447,16 @@ test('over a long run crossers never overlap, and crossings and waves both conti
     let previousId = crowd.nextId;
 
     for (let i = 1; i <= Math.round(1800 / STEP); i++) {
-      const crossing = members.filter((f) => f.state === CROSSING);
+      // On the way: walking across, or stopped on the plank
+      const underway = members.filter((f) => f.state !== Crowd.STATES.IDLE);
       Crowd.update(crowd, STEP);
       const time = i * STEP;
       assertCrossersApart(crowd, 'seed ' + seed + ' time ' + time);
+      assertApart(members, 'seed ' + seed + ' time ' + time);
+      assert.ok(Crowd.getOccupancy(crowd) <= SETTINGS.MAX_ON_PLANK);
       most = Math.max(most, members.filter((f) => f.state === CROSSING).length);
-      for (const figure of crossing) {
-        if (figure.state !== CROSSING) {
+      for (const figure of underway) {
+        if (figure.state === Crowd.STATES.IDLE) {
           arrivals[figure.side]++;
           crossed.add(figure.id);
           lastArrival = time;
@@ -464,6 +474,80 @@ test('over a long run crossers never overlap, and crossings and waves both conti
     assert.equal(crossed.size, members.length, 'seed ' + seed + ': someone never crossed');
     assert.ok(most > 1, 'seed ' + seed + ': never more than one crosser');
     assert.ok(members.every((f) => crowd.figures.includes(f)));
+  }
+});
+
+// -----------------------------------------------------------------------------
+// Plank occupancy
+// -----------------------------------------------------------------------------
+test('a crosser stops on the wood, stays until its time is up, then walks on', () => {
+  const { IDLE, CROSSING, ON_PLANK } = Crowd.STATES;
+  // 0.25 is below PLANK_STOP_CHANCE, so the crosser stops on the way
+  const crowd = Crowd.createCrowd({ rng: () => 0.25 });
+  crowd.timeToNextWave = 1e6;
+  const figure = ready(crowd, -1, 1);
+
+  for (let i = 0; figure.state !== ON_PLANK; i++) {
+    assert.ok(i * STEP < 60, 'never stopped');
+    Crowd.update(crowd, STEP);
+  }
+  assert.equal(figure.side, Crowd.SIDES.PLANK);
+  assert.equal(figure.offBeam, false);
+  assert.equal(figure.y, undefined); // no height of its own: it is on the wood
+  assert.equal(Crowd.getOccupancy(crowd), 1);
+
+  const spot = figure.x;
+  const stay = figure.stayTime;
+  assert.ok(stay >= SETTINGS.PLANK_STAY_MIN_SEC && stay <= SETTINGS.PLANK_STAY_MAX_SEC);
+  Crowd.update(crowd, stay - STEP);
+  assert.equal(figure.state, ON_PLANK);
+  assert.equal(figure.x, spot);
+
+  Crowd.update(crowd, 2 * STEP);
+  assert.equal(figure.state, CROSSING);
+  assert.ok(figure.x > spot);
+
+  for (let i = 0; figure.state !== IDLE; i++) {
+    assert.ok(i * STEP < 60, 'never arrived');
+    Crowd.update(crowd, STEP);
+  }
+  assert.equal(figure.side, Crowd.SIDES.RIGHT);
+  assert.equal(Crowd.getOccupancy(crowd), 0);
+});
+
+test('a full plank queues the rest at the edge, and every member gets across', () => {
+  for (const from of [-1, 1]) {
+    // Everyone stops on the way
+    const crowd = Crowd.createCrowd({ rng: () => 0.25 });
+    crowd.timeToNextWave = 1e6;
+    const members = [];
+    for (let spot = 1; spot <= 2 * SETTINGS.SIZE_PER_SIDE; spot++) {
+      members.push(ready(crowd, from, spot));
+    }
+
+    const waiting = new Set(members);
+    const headX = from * (SETTINGS.PLANK_RIGHT_X + SPACING);
+    let most = 0;
+    let queuedAtEdge = false;
+    for (let i = 0; waiting.size > 0; i++) {
+      assert.ok(i * STEP < 400, waiting.size + ' members stuck');
+      Crowd.update(crowd, STEP);
+      assertApart(members, i * STEP);
+
+      const count = Crowd.getOccupancy(crowd);
+      most = Math.max(most, count);
+      assert.ok(count <= SETTINGS.MAX_ON_PLANK);
+      queuedAtEdge = queuedAtEdge || (count === SETTINGS.MAX_ON_PLANK && members.some((f) =>
+        f.state === Crowd.STATES.IDLE && Math.abs(f.x - headX) < 1e-9));
+
+      for (const figure of waiting) {
+        if (figure.state === Crowd.STATES.IDLE && figure.x * from < 0) {
+          waiting.delete(figure);
+        }
+      }
+    }
+    assert.equal(most, SETTINGS.MAX_ON_PLANK);
+    assert.ok(queuedAtEdge);
   }
 });
 

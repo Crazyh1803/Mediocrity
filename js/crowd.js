@@ -11,7 +11,8 @@
   //   leaving  - walks past the end, removed once beyond DESPAWN_MARGIN
   //   idle     - waits on a side, then crosses (see below)
   //   crossing - walks to its spot on the other side, then is idle again
-  //   standing, on-plank, jumping - update() does not move them
+  //   on-plank - stands where it stopped while crossing, then walks on
+  //   standing, jumping - update() does not move them
   // A figure on the plank weighs on the beam unless it is jumping. Figures in
   // any unlisted state (physics.js sets 'sliding' during a soft reset) are left
   // alone and not counted in the mass readouts.
@@ -23,11 +24,24 @@
   // other, so to keep them MIN_SPACING apart:
   //   - only the member nearest the plank on its side may set off
   //   - it takes the spot just in front of those already on the other side
-  //   - all crossers head the same way, and a faster one queues behind a slower
+  //   - all crossers head the same way, and each queues behind the one ahead
   //   - crossings and commute waves take turns; whichever has waited longer
   //     goes next
   // Nobody sets off while a 'walking' figure exists or anyone other than a
   // crosser or commuter is on the plank.
+  //
+  // On the plank: a figure has only a beam x, so it stands on the wood surface.
+  // A crosser may stop once (state 'on-plank') and stays until its time is up.
+  // At most MAX_ON_PLANK side members are on the plank or heading onto it.
+  //
+  // No member gets stuck:
+  //   - the leading crosser has a clear way and every stop ends, so a full
+  //     plank always frees up
+  //   - the side with the longest-waiting member goes next, and keeps the turn
+  //     until that member has set off
+  //   - while crossers from its side are out, ready members queue at its edge.
+  //     They stand where arrivals would land, so they all set off before the
+  //     other side or a commute wave gets a turn
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -110,6 +124,47 @@
     return randomBetween(rng, Config.CROWD.CROSS_WAIT_MIN_SEC, Config.CROWD.CROSS_WAIT_MAX_SEC);
   }
 
+  // True from setting off until arrival, including any stop on the plank
+  function isInTransit(figure) {
+    return (figure.state === STATES.CROSSING || figure.state === STATES.ON_PLANK) &&
+      isFiniteNumber(figure.targetX);
+  }
+
+  // Direction of travel for a crossing that starts on that side
+  function getCrossDirection(from) {
+    return from === SIDES.LEFT ? 1 : -1;
+  }
+
+  // Sorts figures so that the one furthest along the direction comes first
+  function sortLeaderFirst(figures, direction) {
+    return figures.sort(function (a, b) {
+      return (b.x - a.x) * direction;
+    });
+  }
+
+  // x, or the point MIN_SPACING behind the figure ahead if that comes first
+  function stopBehind(x, ahead, direction) {
+    if (!ahead) {
+      return x;
+    }
+    var behind = ahead.x - direction * Config.CROWD.MIN_SPACING;
+    return (behind - x) * direction < 0 ? behind : x;
+  }
+
+  // Walk as far toward limit as this step allows, never backwards
+  function walkToward(figure, limit, direction, dt) {
+    var room = Math.max(0, (limit - figure.x) * direction);
+    figure.x += direction * Math.min(figure.speed * figure.speedJitter * dt, room);
+    syncSide(figure);
+  }
+
+  // Side members on the plank or committed to it: set off, not yet off the far edge
+  function getOccupancy(crowd) {
+    return crowd.figures.filter(function (figure) {
+      return isInTransit(figure) && figure.side !== getSide(figure.targetX);
+    }).length;
+  }
+
   // options.rng: function returning a number in [0, 1); defaults to Math.random
   function createCrowd(options) {
     var opts = options || {};
@@ -181,12 +236,6 @@
     }
   }
 
-  function hasState(crowd, state) {
-    return crowd.figures.some(function (figure) {
-      return figure.state === state;
-    });
-  }
-
   // Count down the wait of every idle side member
   function updateWaits(crowd, dt) {
     for (var i = 0; i < crowd.figures.length; i++) {
@@ -200,33 +249,44 @@
     }
   }
 
-  // Walk crossers toward their spots, none closer than MIN_SPACING to the one ahead
+  // Walk crossers toward their spots, none closer than MIN_SPACING to the one
+  // ahead, and run the clock for those standing on the plank
   function moveCrossers(crowd, dt) {
-    var crossers = crowd.figures.filter(function (figure) {
-      return figure.state === STATES.CROSSING;
-    });
-    // Leader first (they all share a direction)
-    crossers.sort(function (a, b) {
-      return (b.x - a.x) * a.direction;
-    });
+    var transit = crowd.figures.filter(isInTransit);
+    if (transit.length === 0) {
+      return;
+    }
+    // They all share a direction
+    sortLeaderFirst(transit, transit[0].direction);
 
-    for (var i = 0; i < crossers.length; i++) {
-      var figure = crossers[i];
+    for (var i = 0; i < transit.length; i++) {
+      var figure = transit[i];
       var direction = figure.direction;
-      var limit = figure.targetX;
-      if (i > 0) {
-        var behind = crossers[i - 1].x - direction * Config.CROWD.MIN_SPACING;
-        if ((behind - limit) * direction < 0) {
-          limit = behind;
+
+      if (figure.state === STATES.ON_PLANK) {
+        figure.stayTime -= dt;
+        if (figure.stayTime > 0) {
+          continue;
         }
+        figure.state = STATES.CROSSING;
+        delete figure.stayTime;
       }
 
-      var room = Math.max(0, (limit - figure.x) * direction);
-      figure.x += direction * Math.min(figure.speed * figure.speedJitter * dt, room);
+      var stopping = isFiniteNumber(figure.stopX);
+      var goal = stopping ? figure.stopX : figure.targetX;
+      walkToward(figure, stopBehind(goal, transit[i - 1], direction), direction, dt);
 
-      if ((figure.targetX - figure.x) * direction <= EPSILON) {
+      if ((goal - figure.x) * direction > EPSILON) {
+        continue;
+      }
+      figure.x = goal;
+      if (stopping) {
+        figure.state = STATES.ON_PLANK;
+        figure.stayTime = randomBetween(crowd.rng,
+          Config.CROWD.PLANK_STAY_MIN_SEC, Config.CROWD.PLANK_STAY_MAX_SEC);
+        delete figure.stopX;
+      } else {
         // Arrived: settle facing the plank and start a new wait
-        figure.x = figure.targetX;
         figure.direction = -direction;
         figure.state = STATES.IDLE;
         figure.restTime = nextCrossWait(crowd.rng);
@@ -236,8 +296,61 @@
     }
   }
 
+  // Which side crosses next: one with a queue at its edge, otherwise the one with
+  // the longest-waiting member. Returns { side, restTime, queued } or null.
+  function getTurn(crowd) {
+    var turn = null;
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.state !== STATES.IDLE || figure.side === SIDES.PLANK || !(figure.restTime <= 0)) {
+        continue;
+      }
+      var queued = figure.queued === true;
+      if (!turn || (queued && !turn.queued) ||
+          (queued === turn.queued && figure.restTime < turn.restTime)) {
+        turn = { side: figure.side, restTime: figure.restTime, queued: queued };
+      }
+    }
+    return turn;
+  }
+
+  // While crossers from the side with the turn are out, its ready members walk up
+  // and queue just short of the edge. Not otherwise: arrivals need that room.
+  function moveQueue(crowd, dt, turn) {
+    var transit = crowd.figures.filter(isInTransit);
+    if (!turn || transit.length === 0) {
+      return;
+    }
+    var direction = getCrossDirection(turn.side);
+    var sameWay = transit.every(function (figure) {
+      return figure.direction === direction;
+    });
+    if (!sameWay) {
+      return;
+    }
+
+    var line = sortLeaderFirst(crowd.figures.filter(function (figure) {
+      return isInTransit(figure) || (figure.side === turn.side && figure.state !== STATES.LEAVING);
+    }), direction);
+    var headX = getSideX(turn.side, Config.CROWD.MIN_SPACING);
+
+    for (var i = 0; i < line.length; i++) {
+      var figure = line[i];
+      if (figure.state !== STATES.IDLE || !(figure.restTime <= 0)) {
+        continue;
+      }
+      var limit = stopBehind(headX, line[i - 1], direction);
+      if ((limit - figure.x) * direction > EPSILON) {
+        figure.queued = true;
+        figure.direction = direction;
+        walkToward(figure, limit, direction, dt);
+      }
+    }
+  }
+
   // The crossing one side could make: its member nearest the plank, if idle and
-  // done waiting, to a free spot across. Returns null if there is none.
+  // done waiting, to the next spot across. Returns null if that member is not
+  // ready; fits is false if there is no free spot.
   function findCrossing(crowd, from) {
     var spacing = Config.CROWD.MIN_SPACING;
     var to = from === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
@@ -248,7 +361,7 @@
 
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
-      if (figure.state === STATES.CROSSING) {
+      if (isInTransit(figure)) {
         if (getSide(figure.targetX) === to) {
           taken = Math.min(taken, getSideOffset(figure.targetX, to));
         }
@@ -262,61 +375,78 @@
       }
     }
 
-    var offset = taken - spacing;
-    if (!front || front.state !== STATES.IDLE || !(front.restTime <= 0) || offset < spacing - EPSILON) {
+    if (!front || front.state !== STATES.IDLE || !(front.restTime <= 0)) {
       return null;
     }
+    var offset = taken - spacing;
     return {
       figure: front,
-      direction: from === SIDES.LEFT ? 1 : -1,
-      targetX: getSideX(to, offset)
+      direction: getCrossDirection(from),
+      targetX: getSideX(to, offset),
+      fits: offset >= spacing - EPSILON
     };
   }
 
-  // The crossing that has waited longest, or null. There is none while a figure
-  // that will not clear the plank by itself is in the way.
-  function getNextCrossing(crowd) {
+  // The next crossing, or null. There is none while a figure that will not clear
+  // the plank by itself is in the way, or while the side with the turn waits for
+  // its front member to be ready.
+  function getNextCrossing(crowd, turn) {
     var blocked = crowd.figures.some(function (figure) {
       return figure.state === STATES.WALKING || (figure.side === SIDES.PLANK &&
-        figure.state !== STATES.CROSSING && figure.state !== STATES.LEAVING);
+        !isInTransit(figure) && figure.state !== STATES.LEAVING);
     });
-    if (blocked) {
+    if (!turn || blocked) {
       return null;
     }
 
-    var left = findCrossing(crowd, SIDES.LEFT);
-    var right = findCrossing(crowd, SIDES.RIGHT);
-    if (!left || !right) {
-      return left || right;
+    var next = findCrossing(crowd, turn.side);
+    if (next && !next.fits) {
+      // No spot across, so let the other side make room
+      next = findCrossing(crowd, turn.side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT);
     }
-    return right.figure.restTime < left.figure.restTime ? right : left;
+    return next && next.fits ? next : null;
+  }
+
+  // A wave goes first if it has been due longer than the next crosser has been
+  // ready, unless that crosser has already queued at the edge
+  function isWaveFirst(crowd, next) {
+    return !next || (!next.figure.queued && crowd.timeToNextWave <= next.figure.restTime);
   }
 
   // Send the next crossing off, unless it has to wait for the plank
   function startCrossing(crowd, next) {
-    // A wave that has been due longer goes first
-    if (!next || crowd.timeToNextWave <= next.figure.restTime || crowd.pending.length > 0) {
+    var settings = Config.CROWD;
+    if (!next || isWaveFirst(crowd, next) || crowd.pending.length > 0 ||
+        getOccupancy(crowd) >= settings.MAX_ON_PLANK) {
       return;
     }
 
     var clear = crowd.figures.every(function (other) {
-      if (other.state === STATES.CROSSING) {
+      if (isInTransit(other)) {
         // Same way, and already far enough ahead
         return other.direction === next.direction &&
-          (other.x - next.figure.x) * next.direction >= Config.CROWD.MIN_SPACING - EPSILON;
+          (other.x - next.figure.x) * next.direction >= settings.MIN_SPACING - EPSILON;
       }
       return other.state !== STATES.LEAVING;
     });
+    if (!clear) {
+      return;
+    }
 
-    if (clear) {
-      next.figure.state = STATES.CROSSING;
-      next.figure.direction = next.direction;
-      next.figure.targetX = next.targetX;
+    var figure = next.figure;
+    figure.state = STATES.CROSSING;
+    figure.direction = next.direction;
+    figure.targetX = next.targetX;
+    delete figure.queued;
+    if (crowd.rng() < settings.PLANK_STOP_CHANCE) {
+      figure.stopX = randomBetween(crowd.rng,
+        settings.PLANK_LEFT_X + settings.MIN_SPACING, settings.PLANK_RIGHT_X - settings.MIN_SPACING);
     }
   }
 
   // Run the wave timer and put any members now due at the beam centre. A due
-  // wave is held while anyone is crossing or the next crossing has waited longer.
+  // wave is held while any side member is on its way across (stops included) or
+  // the next crossing goes first.
   function updateWaves(crowd, dt, nextCrossing) {
     var pending = crowd.pending;
     var i;
@@ -327,8 +457,8 @@
 
     // At most one new wave per step, so a long dt cannot pile waves up
     crowd.timeToNextWave -= dt;
-    if (crowd.timeToNextWave <= 0 && !hasState(crowd, STATES.CROSSING) &&
-        !(nextCrossing && nextCrossing.figure.restTime < crowd.timeToNextWave)) {
+    if (crowd.timeToNextWave <= 0 && !crowd.figures.some(isInTransit) &&
+        isWaveFirst(crowd, nextCrossing)) {
       queueWave(crowd);
       crowd.timeToNextWave = nextWaveInterval(crowd.rng);
     }
@@ -381,7 +511,9 @@
 
     updateWaits(crowd, dt);
     moveCrossers(crowd, dt);
-    var nextCrossing = getNextCrossing(crowd);
+    var turn = getTurn(crowd);
+    moveQueue(crowd, dt, turn);
+    var nextCrossing = getNextCrossing(crowd, turn);
 
     // After movement, so new arrivals start at the centre
     updateWaves(crowd, dt, nextCrossing);
@@ -426,6 +558,7 @@
     spawn: spawn,
     populateSides: populateSides,
     getSide: getSide,
+    getOccupancy: getOccupancy,
     update: update,
     getTotalMass: getTotalMass,
     getCenterOfMass: getCenterOfMass

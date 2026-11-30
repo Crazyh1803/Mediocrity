@@ -112,7 +112,15 @@
     MIN_SPACING: 0.04,
     // How long a settled member waits before it is ready to cross, random per wait
     CROSS_WAIT_MIN_SEC: 8.0,
-    CROSS_WAIT_MAX_SEC: 30.0
+    CROSS_WAIT_MAX_SEC: 30.0,
+
+    // Most side members on the plank at once (at least 1). One counts from the
+    // moment it sets off until it steps off the far edge. Commuters don't count
+    MAX_ON_PLANK: 4,
+    // Chance that a crosser stops once on the way, and how long it then stands
+    PLANK_STOP_CHANCE: 0.5,
+    PLANK_STAY_MIN_SEC: 2.0,
+    PLANK_STAY_MAX_SEC: 6.0
   };
 
   var WEIGHT_TIERS = {
