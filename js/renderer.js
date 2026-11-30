@@ -1448,25 +1448,89 @@
     ctx.restore();
   }
 
-  // Lightweight fallback for Milestone 2 crowd entities if present in physics.crowd
-  function drawCrowdPlaceholders(ctx, layout, physics, palette) {
+  // ---------------------------------------------------------------------------
+  // Crowd Silhouettes (figures in physics.crowd)
+  // Origin (0, 0) is between the feet, resting on the wooden beam surface.
+  // ---------------------------------------------------------------------------
+  var LEG_SWING_RAD = 0.5;
+
+  // One straight limb hanging from (0, topY), angled from vertical
+  function traceLimb(ctx, topY, length, angle) {
+    ctx.moveTo(0, topY);
+    ctx.lineTo(Math.sin(angle) * length, topY + Math.cos(angle) * length);
+  }
+
+  // h is the figure height in px; swing is the walking leg angle, or null to stand
+  function drawSilhouetteFigure(ctx, h, swing) {
+    var walking = swing !== null;
+    var legLength = h * 0.38;
+    var legWidth = Math.max(1.6, h * 0.11);
+    var legAngle = walking ? swing : 0.22;
+    var armAngle = walking ? -swing * 0.9 : 0.5;
+
+    // The hip dips as the legs spread, so the feet stay on the surface
+    var hipY = -legLength * Math.cos(legAngle) - legWidth * 0.5;
+    var shoulderY = hipY - h * 0.22;
+
+    ctx.lineWidth = legWidth;
+    ctx.beginPath();
+    traceLimb(ctx, hipY, legLength, legAngle);
+    traceLimb(ctx, hipY, legLength, -legAngle);
+    ctx.stroke();
+
+    // Arms
+    ctx.lineWidth = Math.max(1.3, h * 0.085);
+    ctx.beginPath();
+    traceLimb(ctx, shoulderY, h * 0.29, armAngle);
+    traceLimb(ctx, shoulderY, h * 0.29, -armAngle);
+    ctx.stroke();
+
+    // Body
+    ctx.lineWidth = Math.max(2.4, h * 0.19);
+    ctx.beginPath();
+    ctx.moveTo(0, hipY);
+    ctx.lineTo(0, shoulderY);
+    ctx.stroke();
+
+    // Head
+    ctx.beginPath();
+    ctx.arc(0, shoulderY - h * 0.22, h * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawCrowd(ctx, layout, physics, palette) {
     if (!physics || !physics.crowd || physics.crowd.length === 0) {
       return;
     }
     var theta = typeof physics.theta === 'number' ? physics.theta : 0;
-    var h = Math.max(18, 28 * layout.scale);
+    var h = Math.max(18, layout.beamLength * 0.04);
+    var despawnMargin = (Config.CROWD && Config.CROWD.DESPAWN_MARGIN) || 0.08;
+    // Ground covered by one full leg cycle (two steps)
+    var stridePx = 4 * h * 0.38 * Math.sin(LEG_SWING_RAD);
 
     for (var i = 0; i < physics.crowd.length; i++) {
       var person = physics.crowd[i];
       if (!person) {
         continue;
       }
+      var walking = person.state === 'walking' || person.state === 'leaving';
       var alpha = typeof person.alpha === 'number' ? clamp(person.alpha, 0, 1) : 1;
+      // Fade out past a beam end instead of standing on thin air until despawn
+      if (walking && person.offBeam) {
+        alpha *= clamp(1 - (Math.abs(person.x) - 1) / despawnMargin, 0, 1);
+      }
       if (alpha <= 0.01) {
         continue;
       }
       var pos = getObjectScreenPosition(person, layout, theta);
       var rot = typeof person.rotation === 'number' ? person.rotation : theta;
+
+      // Phase follows distance walked, so the legs stop whenever the figure does
+      var swing = null;
+      if (walking) {
+        var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(person.id || (i + 1));
+        swing = Math.sin(cycles * Math.PI * 2) * LEG_SWING_RAD;
+      }
 
       ctx.save();
       ctx.globalAlpha = smoothstep(alpha);
@@ -1475,25 +1539,7 @@
       ctx.fillStyle = palette.ink;
       ctx.strokeStyle = palette.ink;
       ctx.lineCap = 'round';
-
-      // Minimalist hand-drawn ink silhouette matching Base Image.jpg
-      ctx.beginPath();
-      ctx.arc(0, -h * 0.84, h * 0.13, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.lineWidth = Math.max(2.2, h * 0.15);
-      ctx.beginPath();
-      ctx.moveTo(0, -h * 0.68);
-      ctx.lineTo(0, -h * 0.30);
-      ctx.stroke();
-
-      ctx.lineWidth = Math.max(1.6, h * 0.10);
-      ctx.beginPath();
-      ctx.moveTo(-h * 0.12, 0);
-      ctx.lineTo(0, -h * 0.32);
-      ctx.lineTo(h * 0.12, 0);
-      ctx.stroke();
-
+      drawSilhouetteFigure(ctx, h, swing);
       ctx.restore();
     }
   }
@@ -1728,7 +1774,7 @@
 
     // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
     drawAimPreview(ctx, layout, safeState, palette);
-    drawCrowdPlaceholders(ctx, layout, physics, palette);
+    drawCrowd(ctx, layout, physics, palette);
     drawObjects(ctx, layout, physics, elapsed, palette);
 
     // 8. Central glowing dotted/dashed amber Golden Mean bracket (#F4C97A)
