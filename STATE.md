@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch drop controls, starter data + minimalist HUD, and physics/`file://` tests are written. Neither the HUD nor the tests have been run yet (execution was not permitted in those runs).
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing and tests are done in code; overachiever, object interaction, cleanup crew and random gestures are left. Neither the HUD nor the tests have been run yet (execution was not permitted).
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `main.js`; no modules, no `fetch()`).
@@ -24,6 +24,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - `goldenMeanStreak` now resets on leaving the Golden Mean and in `resetWorld` (it never reset before).
 
 ## Broken or unfinished
+- Crowd, not started: overachiever (one brisk walker to `x = ±0.92` who stands there), object interaction (hop over small items, sometimes lean on larger ones), cleanup crew (carry off expired items), random gestures.
 - Playtime is not saved between sessions; Vibe Pack drawer and audio are later milestones (tapping the clock currently drops an item).
 
 ## Next
@@ -37,6 +38,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #179 Plan 171, step 8: Record crowd design and state (milestone 1): claude_code, done; decisions.md
 - #178 Plan 171, step 7: Crowd and physics tests: claude_code, done; tests/crowd.test.js
 - #177 Plan 171, step 6: Draw silhouettes: claude_code, done; js/renderer.js
 - #176 Plan 171, step 5: Wire crowd into game loop: claude_code, done; js/main.js, tests/main.test.js
@@ -44,4 +46,3 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - #174 Plan 171, step 3: Commute wave spawner: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #173 Plan 171, step 2: Silhouette entity and state machine: claude_code, done; index.html, js/config.js, js/crowd.js +1 more
 - #172 Plan 171, step 1: Crowd config constants: claude_code, done; js/config.js
-- #171 Plan: Integrate the 1. The Living Crowd: Tiny silhouetted figures: claude_code, done
