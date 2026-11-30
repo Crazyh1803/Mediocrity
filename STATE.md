@@ -13,5 +13,6 @@
 ## Watch out for
 
 ## Recent runs
+- #160 Plan 159, step 1: Backdrop texture art: comfyui, done; assets/generated/backdrop.json, assets/generated/backdrop.png
 - #159 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: gemini, done
 - #158 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: claude_code, failed
