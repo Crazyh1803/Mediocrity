@@ -1,0 +1,132 @@
+# Plan the next milestone for the project "Mediocrity"
+
+You are planning, not building: do not create, edit or run anything.
+Split the work below into at most 12 steps for ONE milestone. If it needs more,
+plan only the first milestone and end its last step's title with "(milestone 1)".
+Give each step to the cheapest worker that can do it well: a tool or "ollama" costs
+no tokens; "agent" (a coding agent) costs tokens, so use it for code, game logic,
+build setup and anything the free workers can't do.
+Don't add a final review of the whole milestone: the hub adds one itself.
+
+## What to build
+Integrate the 1. The Living Crowd: Tiny silhouetted figures ("Everyone Else") spawn at the center of a wide wooden balance beam and stroll back and forth in organic waves, constantly shifting the center of gravity.
+## 4. Crowd AI ("Everyone Else") Behaviors
+
+Silhouettes are small dark figures ($m_{\text{crowd}} = 1.0$) that create continuous, readable momentum. Agents should implement a simple state machine for crowd entities:
+
+1. Commute Wave (Every 12–18s): Spawns $4\text{ to }7$ silhouettes at center of the beam walking at a steady, casual pace towards an end. Gives the player clear visual anticipation to place counterweights.
+
+2. The Overachiever / Slacker: Spawns a single figure that walks briskly to the extreme edge ($x = \pm 0.92$) and stands there, creating high leverage that requires a light counterweight on the opposite tip.
+
+3. Object Interaction:
+
+* When a silhouette encounters a player object on the beam:
+
+ \* \*\*Hop Over:\*\* Small objects (paperclips, pebbles) are stepped over seamlessly.
+
+ \* \*\*Lean / Chill:\*\* Medium/Heavy objects (coffee mugs, boomboxes) have a \$35\\%$ chance to make a passing silhouette stop and lean against them for $5\\text{--}10\\text{ seconds}$, temporarily anchoring their mass in that spot.
+
+
+4. The Cleanup Crew (Object Lifecycle):
+
+* Each dropped object has a lifespan timer (e.g., $25\text{ seconds}$).
+
+* Once expired, the next silhouette walking toward the nearest edge will "pick up" the object (attaching it visually above or beside the silhouette) and carry it off-screen, cleanly freeing space on the beam.
+
+5. Random gestures:
+Figures standing still will sometimes exhibit random behaviors.  talking to each other, exercising, sitting, meditating, yoga poses.
+
+Project type: game
+
+## Files already in the project
+- Base Image.jpg
+- STATE.md
+- assets/generated/backdrop.json
+- assets/generated/backdrop.png
+- assets/generated/wood_grain.json
+- assets/generated/wood_grain.png
+- decisions.md
+- index.html
+- js/config.js
+- js/data.js
+- js/hud.js
+- js/input.js
+- js/main.js
+- js/physics.js
+- js/renderer.js
+- notes/ui_copy.md
+- project.yaml
+- runs/158-brief.md
+- runs/158.md
+- runs/159-brief.md
+- runs/159-plan.json
+- runs/159.md
+- runs/160-brief.md
+- runs/160.md
+- runs/161-brief.md
+- runs/161.md
+- runs/162-brief.md
+- runs/162.md
+- runs/163-brief.md
+- runs/163.md
+- runs/164-brief.md
+- runs/164.md
+- runs/166-brief.md
+- runs/166.md
+- runs/167-brief.md
+- runs/167.md
+- runs/168-brief.md
+- runs/168.md
+- runs/169-brief.md
+- runs/169.md
+- runs/170-brief.md
+- runs/170.md
+- styles.css
+- tests/physics.test.js
+
+## Workers
+- agent: a coding agent; can read and edit the project's files.
+- ollama: a small local model; writes text only (names, item lists, flavor text,
+  dialogue, descriptions) into one file. No code.
+- blender: Blender: scene info, a preview PNG and a GLB export of a project's .blend files, headless (v0.3 step 7). For each assets/models/<name>.blend (or only `file=...`) the hub runs blender --background --factory-startup assets/models/<name>.blend --python app/tools/scripts/blender_hub.py -- info,preview,glb assets/models/<name>.glb assets/previews/<name>.png `do=` picks the actions (a comma list of info, preview, glb; all three by default). The script opens the file and never saves it. --factory-startup keeps the user's Blender add-ons and preferences out of the run.
+- blender_make: Blender make: quick low-poly models from the hub's own generators, for filler and prototypes, headless (v0.4 step 6, option a). No agent, no tokens, no image needed. blender --background --factory-startup --python app/tools/scripts/generators.py -- <make> assets/models/<name>.glb assets/previews/<name>.png <seed> <size> <height> Parameters (one name=value per line): make= required: crate, rock, tree or terrain name= the file name (default: the generator's name) seed= the same seed gives the same model (default 1) size= across, in metres, 0.1-100 (default 1; terrain 20) height= terrain only: hill height in metres, 0-50 (default 2)
+- blender_script: Blender script: run a project's own Blender script again with new parameters, headless (v0.4 step 6, option b). An agent writes the script once (tokens once); later runs cost nothing. blender --background --factory-startup [<file.blend>] --python <script> -- --<name>=<value> ... The script runs any Python Blender allows, so this tool is for the hub only: `hub_only` keeps the MCP server from offering it to agents even if capabilities.yaml lists them (they would get a way to run any code). The script reads its parameters after "--" (agent-kit's ak_util.args does that). Parameters (one name=value per line): script= required: a .py file inside the project (agent-written scripts go in .ai/blender/) file= a .blend inside the project to open first (optional) anything else is passed to the script as --name=value
+- comfyui: ComfyUI: queue an API-format workflow on a local ComfyUI server, wait for it, and save the images in the project with a sidecar .json (v0.3 step 8). ComfyUI is a server, not a program, so this tool talks HTTP (urllib, no new dependency) instead of starting a process. The hub never starts ComfyUI: when it isn't running the tool shows as unavailable. Parameters (one name=value per line): prompt= required; goes into the text encoder feeding the sampler's "positive" input (the same rule as agent-kit's ak-comfy) workflow= the workflow's name; the project's workflows/<name>.json first, then the folders in capabilities.yaml. Default from there too seed= the sampler's seed; random if not given. With count, the images use seed, seed+1, ... count= how many images, 1-16 (default 1) out= the project folder for the images (default assets/generated) name= the file name (v0.4), so a later step can name
+- mesh_finish: Mesh finish: turn a raw image-to-3D mesh into a game model, in Blender, headless (v0.4 step 6). For each assets/models/raw/<name>.glb (or only file=...) the hub runs blender --background --factory-startup --python app/tools/scripts/mesh_finish.py -- assets/models/raw/<name>.glb assets/models/<name>.glb assets/previews/<name>.png <tris> <tex> <voxels> The raw mesh is remeshed into an even surface, reduced to the triangle budget, UV-unwrapped, and its vertex colours are baked into one texture image. Then a GLB and a preview. Parameters (one name=value per line): file= one raw .glb inside the project (default: every .glb in assets/models/raw) tris= triangle budget, 100-200000 (default 5000) tex= texture size in pixels, 256-4096 (default 1024) voxels= remesh detail: voxels across the longest side, 50-400 (default 200)
+- model3d: Model3D: a 3D model from one image, with TRELLIS.2 on the local ComfyUI server (v0.4 step 6). Shape and colours, no agent and no tokens. The image is uploaded to ComfyUI, which cuts out the background (BiRefNet), makes the shape and paints it (TRELLIS.2, the "Pixal3D & TRELLIS.2: Image to Model" template with TRELLIS.2 on), and saves a GLB with vertex colours. The raw mesh is huge (millions of triangles): mesh_finish turns it into a game model. Needs the TRELLIS.2 models in ComfyUI (see ARCHITECTURE.md). Parameters (one name=value per line): image= required: a .png, .jpg or .webp inside the project, one object on a plain background res= detail: 512, 1024 or 1536 (default 1024; 1536 needs more GPU memory) seed= random if not given; always recorded name= the file name (default: the image's name) out= the project folder for the raw .glb (default assets/models/raw) Writes <out>/<name>.glb an
+- sprites: Sprites: render a 3D model from evenly spaced angles, for a 2D game, in Blender, headless (v0.4 step 6). For each assets/models/<name>.glb (or only file=..., a .glb or a .blend) the hub runs blender --background --factory-startup [<file.blend>] --python app/tools/scripts/sprites.py -- <file.glb or -> assets/sprites/<name> <name> <dirs> <size> <elevation> One orthographic camera fitted to the whole model, so every frame has the same scale; transparent background. Files: <out>/<name>/<name>_<degrees>.png, 0 being the model's front. Parameters (one name=value per line): file= one .glb or .blend inside the project (default: every .glb in assets/models) dirs= how many angles, 1-16 (default 8) size= pixels per side, 16-1024 (default 128) elevation= camera height in degrees, 0-90 (default 30; 0 is side-on, 90 top-down) out= the folder for the sprite folders (default assets/sprites)
+
+## Recipe: a 3D model with no agent
+1. comfyui: a concept image of ONE object on a plain white background,
+   three-quarter view; set name=<model> and out=assets/concepts.
+2. model3d: image=assets/concepts/<model>.png (after step 1).
+3. mesh_finish: file=assets/models/raw/<model>.glb (after step 2).
+Then sprites: file=assets/models/<model>.glb for a 2D game. For quick filler
+(crate, rock, tree, terrain) use blender_make instead.
+
+## Usual choices
+- directional sprites, 8-direction sprites, rotation sprites, sprites from the model: sprites
+- 3d model, 3d models, 3d prop, 3d props, 3d asset, 3d assets: model3d
+- placeholder model, placeholder models, blockout, rock model, rock models, terrain mesh: blender_make
+- sprite, sprites, texture, textures, concept art, icon, icons, portrait, background art, tileset, splash, illustration, ui art: comfyui
+- item list, item names, flavor text, flavour text, dialogue, dialog lines, names, descriptions, lore, quest text, tooltip text, localization draft: ollama
+- code, gameplay, game loop, build, script, refactor, test, tests, ui, save system, physics, network: agent
+
+## Answer format
+Reply with only a JSON list of steps, no other text. Each step is an object:
+  "title":     what the step makes, a few words
+  "worker":    who does it (one of the names under Workers)
+  "input":     for a tool, its parameters as name=value lines (
+ between
+               lines); for "ollama" or "agent", the instructions
+  "reason":    why this worker, one short sentence
+  "after":     numbers of earlier steps it needs (1 is the first step); [] if none
+  "file":      for "ollama" steps: the file to write its answer to, e.g. notes/items.md
+  "task_type": for "agent" steps: code, review, docs or other
+Example:
+[{"title": "Crop sprites", "worker": "comfyui", "input": "prompt=five pixel-art crops, white background
+count=5
+out=assets/sprites",
+  "reason": "images are free in ComfyUI", "after": []},
+ {"title": "Inventory code", "worker": "agent", "input": "Add an inventory that holds the crops", "reason": "game logic needs an agent",
+  "after": [1], "task_type": "code"}]
