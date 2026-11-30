@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing and tests are done in code; overachiever, object interaction, cleanup crew and random gestures are left. Neither the HUD nor the tests have been run yet (execution was not permitted).
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing and tests are done in code; overachiever, object interaction, cleanup crew and random gestures are left. Plan 181 added item impact sounds and the plank-side crowd (crossing, occupancy limit, jumping); side members don't appear in the game yet (`populateSides` is not called). Design choices are in `decisions.md`. Neither the HUD nor the tests have been run yet (execution was not permitted).
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `main.js`; no modules, no `fetch()`).
@@ -46,6 +46,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #191 Plan 181, step 10: Update project state notes: claude_code, done; decisions.md
 - #190 Plan 181, step 9: Crowd behaviour tests: claude_code, done; tests/crowd.test.js, tests/physics.test.js
 - #189 Plan 181, step 8: Draw crowd on both sides and the plank: claude_code, done; js/renderer.js, tests/renderer.test.js
 - #188 Plan 181, step 7: Jumping off the plank: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #186 Plan 181, step 5: Crossing the plank between sides: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #185 Plan 181, step 4: Plank sides and crowd side model: claude_code, done; js/config.js, js/crowd.js, js/physics.js +1 more
 - #184 Plan 181, step 3: Sound mapping tests: claude_code, done; tests/sound.test.js, tests/sound_mapping.test.js
-- #183 Plan 181, step 2: Item impact sounds on drop: claude_code, done; index.html, js/config.js, js/data.js +3 more
