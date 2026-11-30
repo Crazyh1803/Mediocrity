@@ -180,8 +180,13 @@
     MAX_DROP_START_Y: 1.25
   };
 
+  var AUDIO = {
+    MUTED: false // true starts the game silent; the HUD button toggles it
+  };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
+    AUDIO: AUDIO,
     DEG_TO_RAD: DEG_TO_RAD,
     RAD_TO_DEG: RAD_TO_DEG,
     PALETTE: PALETTE,

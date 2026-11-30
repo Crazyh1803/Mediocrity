@@ -9,21 +9,25 @@
   Mediocrity.Data = {
     starterPackId: 'everyday_desk',
 
+    // material: impact sound in js/sound.js (names from notes/impact_sounds.md)
     tiers: {
       light: {
         label: 'Light',
         itemName: 'Paperclip & Sticky Note',
-        tagline: 'Tiny but mighty.'
+        tagline: 'Tiny but mighty.',
+        material: 'metal' // the paperclip is what clicks on the plank
       },
       medium: {
         label: 'Medium',
         itemName: 'Ceramic Coffee Mug',
-        tagline: 'Balanced and cozy.'
+        tagline: 'Balanced and cozy.',
+        material: 'ceramic'
       },
       heavy: {
         label: 'Heavy',
         itemName: 'Thick Hardcover Manual',
-        tagline: 'Dense and reassuring.'
+        tagline: 'Dense and reassuring.',
+        material: 'paper'
       }
     },
 

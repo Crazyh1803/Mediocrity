@@ -512,7 +512,7 @@
       running: false,
       paused: false,
       selectedTier: 'medium',
-      muted: false,
+      muted: Boolean(Config.AUDIO && Config.AUDIO.MUTED),
       playtimeSeconds: 0,
       physics: null,
       crowd: null,
@@ -606,6 +606,7 @@
       }
 
       Mediocrity.Physics.step(world, dt, crowd);
+      playLandingSounds(world);
 
       if (crowd) {
         if (world.mode === 'soft_reset') {
@@ -614,6 +615,18 @@
           resetCrowd(); // Soft reset finished: start a fresh wave timer
         }
       }
+    }
+
+    // stepEvents holds only the latest step's events, so each landing sounds once
+    function playLandingSounds(world) {
+      if (!Mediocrity.Audio || !Mediocrity.Data) {
+        return;
+      }
+      world.stepEvents.forEach(function (evt) {
+        if (evt.type === 'land') {
+          Mediocrity.Audio.playImpact(Mediocrity.Data.tiers[evt.tier].material);
+        }
+      });
     }
 
     function restart() {
