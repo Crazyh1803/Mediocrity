@@ -31,6 +31,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #171 Plan: Integrate the 1. The Living Crowd: Tiny silhouetted figures: claude_code, done
 - #170 Plan 159, step 10: Independent review: codex, done
 - #169 Plan 159, step 9: Physics unit tests and file:// checks (milestone 1): claude_code, done; js/physics.js, tests/physics.test.js
 - #168 Plan 159, step 8: Spirit-level indicator and minimalist HUD: claude_code, done; index.html, js/data.js, js/hud.js +1 more
@@ -38,4 +39,3 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - #166 Plan 159, step 6: Beam, fulcrum, and placeholder object renderer: gemini, done; index.html, js/renderer.js
 - #164 Plan 159, step 5: Seesaw torque physics and soft reset: gemini, done; index.html, js/config.js, js/main.js +1 more
 - #163 Plan 159, step 4: HTML5 canvas scaffold and game loop: gemini, done; index.html, js/config.js, js/main.js +1 more
-- #162 Plan 159, step 3: Starter pack labels and UI copy: ollama, done; notes/ui_copy.md
