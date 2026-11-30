@@ -1296,55 +1296,155 @@
     }
   }
 
-  // Optional lightweight aim preview when js/input.js supplies hover/drag coordinates
+  // Translucent ghostly drop-preview along the top drop-zone with subtle alignment guide
   function drawAimPreview(ctx, layout, state, palette) {
     var input = state && state.input ? state.input : null;
     var physics = state && state.physics ? state.physics : null;
-    if (!input || (physics && physics.mode !== 'active')) {
+    if (!input || (physics && physics.mode !== 'active') || (state && state.paused)) {
+      return;
+    }
+
+    var isVisibleFlag = Boolean(input.isAiming || input.showPreview || input.active);
+    var previewAlpha = (typeof input.previewAlpha === 'number' && isFinite(input.previewAlpha))
+      ? clamp(input.previewAlpha, 0, 1)
+      : (isVisibleFlag ? 1.0 : 0.0);
+
+    if (previewAlpha <= 0.01) {
       return;
     }
 
     var aimX = null;
-    if (input.isAiming || input.showPreview || input.active) {
-      if (typeof input.aimX === 'number' && isFinite(input.aimX)) {
-        aimX = input.aimX;
-      } else if (typeof input.previewX === 'number' && isFinite(input.previewX)) {
-        aimX = input.previewX;
-      }
+    if (typeof input.previewX === 'number' && isFinite(input.previewX)) {
+      aimX = input.previewX;
+    } else if (typeof input.aimX === 'number' && isFinite(input.aimX)) {
+      aimX = input.aimX;
     }
     if (aimX === null) {
       return;
     }
 
+    var elapsed = (state && typeof state.elapsed === 'number') ? state.elapsed : 0;
     var theta = physics && typeof physics.theta === 'number' ? physics.theta : 0;
-    var tierId = input.selectedTier || state.selectedTier || 'medium';
+    var tierId = input.selectedTier || (state && state.selectedTier) || 'medium';
     var r = getTierRadiusPx(tierId, null, layout);
-    var startY = (physics && physics.params && typeof physics.params.DROP_START_Y === 'number')
-      ? physics.params.DROP_START_Y
-      : 0.78;
-    var surfaceY = -aimX * Math.tan(theta);
-    var topPos = getObjectScreenPosition({ worldX: aimX, y: Math.max(startY, surfaceY + 0.35) }, layout, theta);
-    var landPos = getObjectScreenPosition({ worldX: aimX, y: surfaceY }, layout, theta);
+
+    var physParams = (physics && physics.params) ? physics.params : (Config.PHYSICS || {});
+    var dropMinX = typeof physParams.DROP_MIN_X === 'number' ? physParams.DROP_MIN_X : -0.92;
+    var dropMaxX = typeof physParams.DROP_MAX_X === 'number' ? physParams.DROP_MAX_X : 0.92;
+    var clampedAimX = clamp(aimX, dropMinX, dropMaxX);
+    var surfaceY = -clampedAimX * Math.tan(theta);
+
+    var startY;
+    if (typeof input.dropStartY === 'number' && isFinite(input.dropStartY)) {
+      startY = Math.max(input.dropStartY, surfaceY + 0.32);
+    } else if (Mediocrity.Input && typeof Mediocrity.Input.computeDropStartY === 'function') {
+      startY = Mediocrity.Input.computeDropStartY(layout, physics, clampedAimX, Config);
+    } else {
+      var fallbackY = typeof physParams.DROP_START_Y === 'number' ? physParams.DROP_START_Y : 0.78;
+      startY = Math.max(fallbackY, surfaceY + 0.35);
+    }
+
+    var topPos = getObjectScreenPosition({ worldX: clampedAimX, y: startY }, layout, theta);
+    var landPos = getObjectScreenPosition({ worldX: clampedAimX, y: surfaceY }, layout, theta);
+    var railLeftPos = getObjectScreenPosition({ worldX: dropMinX, y: startY }, layout, theta);
+    var railRightPos = getObjectScreenPosition({ worldX: dropMaxX, y: startY }, layout, theta);
+
+    var cooldownRatio = (typeof input.cooldownRatio === 'number' && isFinite(input.cooldownRatio))
+      ? clamp(input.cooldownRatio, 0, 1)
+      : 0;
+    var readyFactor = 1.0 - cooldownRatio * 0.55;
+    var tierFlash = (typeof input.tierFlash === 'number' && isFinite(input.tierFlash))
+      ? clamp(input.tierFlash, 0, 1)
+      : 0;
+    var floatBob = Math.sin(elapsed * 2.8) * 2.2 * layout.scale;
+    var ghostScale = 1.0 + Math.sin(tierFlash * Math.PI) * 0.11;
 
     ctx.save();
-    // Subtle dotted plumb guide line from drop height to beam surface
-    ctx.strokeStyle = 'rgba(243, 237, 224, 0.36)';
-    ctx.lineWidth = Math.max(1.2, 1.4 * layout.scale);
-    ctx.setLineDash([3, 6]);
-    ctx.beginPath();
-    ctx.moveTo(topPos.x, topPos.y + 4);
-    ctx.lineTo(landPos.x, landPos.y - 4);
-    ctx.stroke();
-    ctx.setLineDash([]);
 
-    // Translucent ghost item at the release point
-    ctx.translate(topPos.x, topPos.y);
-    ctx.globalAlpha = 0.45;
+    // 1. Subtle horizontal top drop-zone rail with quiet end ticks
+    ctx.save();
+    ctx.strokeStyle = 'rgba(243, 237, 224, ' + (0.20 * previewAlpha).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.0, 1.15 * layout.scale);
+    ctx.setLineDash([2, 7]);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(railLeftPos.x, topPos.y);
+    ctx.lineTo(railRightPos.x, topPos.y);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(243, 237, 224, ' + (0.28 * previewAlpha).toFixed(3) + ')';
+    var tickH = 4 * layout.scale;
+    ctx.beginPath();
+    ctx.moveTo(railLeftPos.x, topPos.y - tickH);
+    ctx.lineTo(railLeftPos.x, topPos.y + tickH);
+    ctx.moveTo(railRightPos.x, topPos.y - tickH);
+    ctx.lineTo(railRightPos.x, topPos.y + tickH);
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Subtle vertical dotted alignment guide from drop preview to tilted beam surface
+    var lineTopY = topPos.y + floatBob + 5;
+    var lineBotY = landPos.y - 4;
+    if (lineBotY > lineTopY + 8) {
+      ctx.save();
+      var guideGrad = ctx.createLinearGradient(topPos.x, lineTopY, landPos.x, lineBotY);
+      guideGrad.addColorStop(0.0, 'rgba(244, 201, 122, ' + (0.44 * previewAlpha * readyFactor).toFixed(3) + ')');
+      guideGrad.addColorStop(0.55, 'rgba(243, 237, 224, ' + (0.34 * previewAlpha * readyFactor).toFixed(3) + ')');
+      guideGrad.addColorStop(1.0, 'rgba(244, 201, 122, ' + (0.52 * previewAlpha * readyFactor).toFixed(3) + ')');
+      ctx.strokeStyle = guideGrad;
+      ctx.lineWidth = Math.max(1.2, 1.45 * layout.scale);
+      ctx.setLineDash([3, 6]);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(topPos.x, lineTopY);
+      ctx.lineTo(landPos.x, lineBotY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 3. Soft alignment marker seated on the tilted beam surface
+    ctx.save();
+    ctx.translate(landPos.x, landPos.y);
+    ctx.rotate(theta);
+    var markRx = Math.max(6, r * 0.62);
+    var markRy = Math.max(2.2, 2.8 * layout.scale);
+    ctx.fillStyle = 'rgba(244, 201, 122, ' + (0.36 * previewAlpha * readyFactor).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, markRx, markRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(243, 237, 224, ' + (0.50 * previewAlpha * readyFactor).toFixed(3) + ')';
+    ctx.lineWidth = Math.max(1.0, 1.15 * layout.scale);
+    ctx.stroke();
+    ctx.restore();
+
+    // 4. Translucent ghostly drop-preview of the currently selected weight tier
+    ctx.save();
+    ctx.translate(topPos.x, topPos.y + floatBob);
+
+    // Warm ethereal halo behind the ghost preview
+    var haloR = r * (1.45 + 0.12 * tierFlash);
+    var haloGrad = ctx.createRadialGradient(0, -r * 0.85, haloR * 0.12, 0, -r * 0.85, haloR);
+    haloGrad.addColorStop(0.0, 'rgba(244, 201, 122, ' + ((0.22 + 0.14 * tierFlash) * previewAlpha * readyFactor).toFixed(3) + ')');
+    haloGrad.addColorStop(0.65, 'rgba(243, 237, 224, ' + (0.09 * previewAlpha * readyFactor).toFixed(3) + ')');
+    haloGrad.addColorStop(1.0, 'rgba(244, 201, 122, 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.85, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.scale(ghostScale, ghostScale);
+    ctx.globalAlpha = 0.50 * previewAlpha * readyFactor;
     drawItemShape(ctx, tierId, r, {
       palette: palette,
       scale: layout.scale,
-      shadowAlpha: 0
+      shadowAlpha: 0,
+      steamAlpha: 0,
+      elapsed: elapsed
     });
+    ctx.restore();
+
     ctx.restore();
   }
 

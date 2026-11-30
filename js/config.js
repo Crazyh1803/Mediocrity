@@ -147,6 +147,18 @@
     }
   };
 
+  var INPUT = {
+    DROP_DEBOUNCE_SEC: 0.24,
+    WHEEL_THRESHOLD: 24,
+    WHEEL_COOLDOWN_SEC: 0.12,
+    WHEEL_RESET_SEC: 0.22,
+    PREVIEW_FADE_IN_SPEED: 14.0,
+    PREVIEW_FADE_OUT_SPEED: 11.0,
+    TIER_FLASH_DURATION: 0.22,
+    TOUCH_MOUSE_GUARD_MS: 500,
+    MAX_DROP_START_Y: 1.25
+  };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
     DEG_TO_RAD: DEG_TO_RAD,
@@ -159,6 +171,7 @@
     WEIGHT_TIERS: WEIGHT_TIERS,
     WEIGHT_TIER_ORDER: WEIGHT_TIER_ORDER,
     ZONES: ZONES,
-    LAYOUT: LAYOUT
+    LAYOUT: LAYOUT,
+    INPUT: INPUT
   };
 })(typeof window !== 'undefined' ? window : globalThis);
