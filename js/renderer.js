@@ -1450,9 +1450,84 @@
 
   // ---------------------------------------------------------------------------
   // Crowd Silhouettes (figures in physics.crowd)
-  // Origin (0, 0) is between the feet, resting on the wooden beam surface.
+  // Origin (0, 0) is between the feet: on the wooden beam surface, on the ground
+  // beside the plank, or in mid-air during a jump.
   // ---------------------------------------------------------------------------
   var LEG_SWING_RAD = 0.5;
+
+  // Draw order, back to front
+  var CROWD_LAYER = { GROUND: 0, PLANK: 1, AIR: 2 };
+
+  // States in which a figure past a plank end stands on the ground. Commuters
+  // ('walking', 'leaving') and soft-reset sliders stay in line with the beam.
+  var GROUNDED_STATES = ['idle', 'crossing', 'standing'];
+
+  function lerp(from, to, t) {
+    return from * (1 - t) + to * t; // Exact at both ends
+  }
+
+  // Feet position on the ground at beam x, past a plank end. Narrow screens
+  // squeeze the side spots together so the outermost one stays in view.
+  function getGroundPosition(x, layout, h) {
+    var edgeX = x < 0 ? Config.CROWD.PLANK_LEFT_X : Config.CROWD.PLANK_RIGHT_X;
+    var depth = 2 * Config.CROWD.SIZE_PER_SIDE * Config.CROWD.MIN_SPACING;
+    // Screen room past the plank end, less about half a figure
+    var room = layout.fulcrumX - Math.abs(edgeX) * layout.beamHalfLength - h * 0.25;
+    var squeeze = clamp(room / (depth * layout.beamHalfLength), 0, 1);
+
+    return {
+      x: layout.fulcrumX + (edgeX + (x - edgeX) * squeeze) * layout.beamHalfLength,
+      y: layout.groundY
+    };
+  }
+
+  // Where to draw one figure: { x, y, rotation, layer }
+  function getCrowdPlacement(person, layout, theta, h) {
+    if (person.state === 'jumping' && person.jump) {
+      var arc = person.jump.arc;
+      var t = clamp(person.jump.elapsed / arc.duration, 0, 1);
+      var surfaceOffset = getBeamTopSurfaceOffset(layout);
+      var landing = getGroundPosition(arc.toX, layout, h);
+      // The arc is in beam units. Shift it so that it starts on the deck and
+      // ends on the drawn ground, whose height depends on the screen
+      var startDx = arc.fromX * (Math.cos(theta) - 1) * layout.beamHalfLength +
+        Math.sin(theta) * surfaceOffset;
+      var startDy = -Math.cos(theta) * surfaceOffset;
+      var endDx = landing.x - (layout.fulcrumX + arc.toX * layout.beamHalfLength);
+      var endDy = landing.y - (layout.fulcrumY - arc.toY * layout.beamHalfLength);
+
+      return {
+        x: layout.fulcrumX + person.x * layout.beamHalfLength + lerp(startDx, endDx, t),
+        y: layout.fulcrumY - person.y * layout.beamHalfLength + lerp(startDy, endDy, t),
+        rotation: theta * (1 - t),
+        layer: CROWD_LAYER.AIR
+      };
+    }
+
+    var onSide = person.side === 'left' || person.side === 'right';
+    if (onSide && GROUNDED_STATES.indexOf(person.state) !== -1) {
+      var edgeX = person.side === 'left' ? Config.CROWD.PLANK_LEFT_X : Config.CROWD.PLANK_RIGHT_X;
+      // Within one spacing of the plank end, a figure is stepping up or down
+      var away = smoothstep(Math.abs(person.x - edgeX) / Config.CROWD.MIN_SPACING);
+      var deck = getObjectScreenPosition({ x: edgeX }, layout, theta);
+      var ground = getGroundPosition(person.x, layout, h);
+
+      return {
+        x: lerp(deck.x, ground.x, away),
+        y: lerp(deck.y, ground.y, away),
+        rotation: theta * (1 - away),
+        layer: CROWD_LAYER.GROUND
+      };
+    }
+
+    var pos = getObjectScreenPosition(person, layout, theta);
+    return {
+      x: pos.x,
+      y: pos.y,
+      rotation: typeof person.rotation === 'number' ? person.rotation : theta,
+      layer: CROWD_LAYER.PLANK
+    };
+  }
 
   // One straight limb hanging from (0, topY), angled from vertical
   function traceLimb(ctx, topY, length, angle) {
@@ -1508,38 +1583,53 @@
     // Ground covered by one full leg cycle (two steps)
     var stridePx = 4 * h * 0.38 * Math.sin(LEG_SWING_RAD);
 
+    var queue = [];
+
     for (var i = 0; i < physics.crowd.length; i++) {
       var person = physics.crowd[i];
       if (!person) {
         continue;
       }
-      var walking = person.state === 'walking' || person.state === 'leaving';
+      var commuting = person.state === 'walking' || person.state === 'leaving';
       var alpha = typeof person.alpha === 'number' ? clamp(person.alpha, 0, 1) : 1;
       // Fade out past a beam end instead of standing on thin air until despawn
-      if (walking && person.offBeam) {
+      if (commuting && person.offBeam) {
         alpha *= clamp(1 - (Math.abs(person.x) - 1) / despawnMargin, 0, 1);
       }
       if (alpha <= 0.01) {
         continue;
       }
-      var pos = getObjectScreenPosition(person, layout, theta);
-      var rot = typeof person.rotation === 'number' ? person.rotation : theta;
 
       // Phase follows distance walked, so the legs stop whenever the figure does
       var swing = null;
-      if (walking) {
+      if (commuting || person.state === 'crossing') {
         var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(person.id || (i + 1));
         swing = Math.sin(cycles * Math.PI * 2) * LEG_SWING_RAD;
       }
 
+      queue.push({
+        place: getCrowdPlacement(person, layout, theta, h),
+        alpha: alpha,
+        swing: swing
+      });
+    }
+
+    // Back to front: ground, plank, air; within a layer, lower feet are nearer.
+    // Sorts the queue only: physics.crowd is shared with the crowd model
+    queue.sort(function (a, b) {
+      return (a.place.layer - b.place.layer) || (a.place.y - b.place.y);
+    });
+
+    for (var j = 0; j < queue.length; j++) {
+      var entry = queue[j];
       ctx.save();
-      ctx.globalAlpha = smoothstep(alpha);
-      ctx.translate(pos.x, pos.y);
-      ctx.rotate(rot);
+      ctx.globalAlpha = smoothstep(entry.alpha);
+      ctx.translate(entry.place.x, entry.place.y);
+      ctx.rotate(entry.place.rotation);
       ctx.fillStyle = palette.ink;
       ctx.strokeStyle = palette.ink;
       ctx.lineCap = 'round';
-      drawSilhouetteFigure(ctx, h, swing);
+      drawSilhouetteFigure(ctx, h, entry.swing);
       ctx.restore();
     }
   }
@@ -1792,6 +1882,7 @@
     getObjectScreenPosition: getObjectScreenPosition,
     getGoldenBracketRect: getGoldenBracketRect,
     getTierRadiusPx: getTierRadiusPx,
-    drawItemShape: drawItemShape
+    drawItemShape: drawItemShape,
+    drawCrowd: drawCrowd
   };
 })(typeof window !== 'undefined' ? window : globalThis);

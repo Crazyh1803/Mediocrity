@@ -21,7 +21,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Jumping off the plank (plan 181 step 7): when a mid-crossing stop ends, `JUMP_CHANCE` (0.3) sends the member off the nearer end on a ballistic arc (`Physics.createJumpArc`, `DROP_GRAVITY`) to `PHYSICS.GROUND_Y`, then it is `idle` there. It walks on instead if the landing spot is not clear or someone is airborne. Nobody sets off, queues up or starts a wave mid-jump. `Crowd.update(crowd, dt, theta)` takes the beam tilt for take-off height. Landed members keep `y` until back on the plank. New tests never run.
 - Crowd weight in physics: `Physics.step(world, dt, crowd)` and `computeTorque(world, crowd)` take an optional `Mediocrity.Crowd` crowd (total mass at its centre of mass); `computeTorque` also returns `totalMass` and `centerOfGravity`. The caller runs `Crowd.update`.
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
-- Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving` swing legs and arms by distance walked and fade out past a beam end; `standing`/`sliding` hold a still pose. Not yet seen in a browser.
+- Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving`/`crossing` swing legs and arms by distance walked; other states hold a still pose. Commuters stay in line with the beam and fade out past an end. Other side figures stand upright on the drawn ground (`layout.groundY`; spots squeezed to fit narrow screens) and step up to the deck within `MIN_SPACING` of an end (steep at the raised end). Jump arcs are shifted to run from the deck to that ground. Draw order: ground, plank, jumpers; items still draw over the crowd. Tests: `node tests/renderer.test.js`, never run; not yet seen in a browser.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble, drift tags and status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests: `node tests/sound.test.js` (game wiring) and `node tests/sound_mapping.test.js` (item mapping, parameters, unknown input, mute), never run; not yet heard in a browser. No default material: an unknown one is silent.
 
@@ -33,19 +33,20 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
 
 ## Next
-- Run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/main.test.js`, `node tests/sound.test.js` and `node tests/sound_mapping.test.js`; fix any failures.
+- Run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/renderer.test.js`, `node tests/main.test.js`, `node tests/sound.test.js` and `node tests/sound_mapping.test.js`; fix any failures.
 - Open `index.html` and check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
 - Tuning: by hand estimate, even a 4-figure wave (mass `1.0` each) tips an unattended beam (about `1.5` torque tips it). Consider `SILHOUETTE_MASS` near `0.2`.
 - Keep `world.crowd === crowd.figures`: soft reset only slides off `world.crowd`.
-- Before calling `populateSides` in the game (no plan 181 step clearly does): soft reset would also slide side figures along the beam, the fresh crowd after it needs populating too, and `drawCrowd` places only landed jumpers on the ground (other side figures draw at beam height) and does not swing `crossing` legs; `GROUND_Y` is fixed, while the drawn ground sits lower on portrait or small screens. Portrait screens show only about `0.13` units past each beam end.
+- Before calling `populateSides` in the game (no plan 181 step clearly does): soft reset would also slide side figures (they would jump from the ground to the beam line), and the fresh crowd after it needs populating too. On portrait screens the side spots are squeezed to about a third of their spacing, so figures there overlap.
 - Commuters ignore `MIN_SPACING` and `MAX_ON_PLANK`: they overlap each other and walk through waiting side members. An `on-plank` or `standing` figure spawned directly on the plank never leaves or jumps, and blocks crossings.
 - A crosser weighs `1.0`; up to 4 on one half of the plank would tip the beam (see tuning above).
 - The level bubble moves toward the heavy (low) side so it matches the zone names, unlike a real spirit level.
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #189 Plan 181, step 8: Draw crowd on both sides and the plank: claude_code, done; js/renderer.js, tests/renderer.test.js
 - #188 Plan 181, step 7: Jumping off the plank: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
 - #187 Plan 181, step 6: Plank occupancy and spacing: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #186 Plan 181, step 5: Crossing the plank between sides: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #184 Plan 181, step 3: Sound mapping tests: claude_code, done; tests/sound.test.js, tests/sound_mapping.test.js
 - #183 Plan 181, step 2: Item impact sounds on drop: claude_code, done; index.html, js/config.js, js/data.js +3 more
 - #182 Plan 181, step 1: Impact sound notes per material: ollama, done; notes/impact_sounds.md
-- #181 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
