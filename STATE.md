@@ -13,6 +13,7 @@
 ## Watch out for
 
 ## Recent runs
+- #162 Plan 159, step 3: Starter pack labels and UI copy: ollama, done; notes/ui_copy.md
 - #161 Plan 159, step 2: Wooden beam grain texture: comfyui, done; assets/generated/wood_grain.json, assets/generated/wood_grain.png
 - #160 Plan 159, step 1: Backdrop texture art: comfyui, done; assets/generated/backdrop.json, assets/generated/backdrop.png
 - #159 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: gemini, done
