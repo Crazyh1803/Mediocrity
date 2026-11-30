@@ -1,0 +1,208 @@
+{
+  "description": "# Game Design Document & Technical Specification: *MEDIOCRITY*\n\n## 1. High-Concept Overview\n* **Title:** *Mediocrity*\n* **Genre:** Endless Zen Physics Toy / Ambient Rhythm-Balance\n* **Platform Targets:** Web (HTML5/Canvas or Three.js) & Mobile (Portrait/Landscape responsive)\n* **Core Philosophy:** Anti-optimization. Players do not win by achieving high scores, S-ranks, or speed. Players win by staying comfortably in the **exact middle**\u2014neither the best nor the worst\u2014while vibing to a dynamic lo-fi hip-hop soundtrack.\n* **Visual Aesthetic:** Warm, grainy, hand-drawn album-cover illustration style. Muted earthy palette: Terracotta (`#C87A5A`), Warm Oatmeal (`#E6DEC8`), Sage Green (`#8E9B82`), Deep Charcoal (`#2B2825`), and Soft Amber Glow (`#F4C97A`). Subtle analog film grain and vinyl dust overlay. See Base Image.jpg for a reference.\n\n---\n\n## 2. Core Gameplay Loop\n1. **The Living Crowd:** Tiny silhouetted figures (\"Everyone Else\") spawn at the edges of a wide wooden balance beam and stroll back and forth in organic waves, constantly shifting the center of gravity.\n2. **Player Input (One-Handed / Mindless):** The player selects an item from their bottom dock (Light, Medium, or Heavy), slides a ghostly preview horizontally along the top drop-zone, and releases/taps to drop it onto the beam.\n3. **The Golden Mean:** A central spirit-level bubble and a glowing dashed bracket in the center of the screen indicate the \"Sweet Spot\" (e.g., beam tilt angle $\\theta$ within $[-4^\\circ, +4^\\circ]$).\n4. **Organic Turnover:** To prevent infinite clutter, silhouettes occasionally interact with dropped objects (leaning on them, hopping over them) and carry older objects off the edges of the beam as they exit.\n5. **Soft Fail / No Stress:** There is no \"Game Over\" screen. If the beam tips past $\\pm 22^\\circ$, objects gently slide off into mist with a soft whoosh sound, the beam smoothly springs back to $0^\\circ$, and the background music continues uninterrupted.\n\n---\n\n## 3. Physics & Balancing Mechanics\nImplement a deterministic 2D rigid-body or custom torque-based seesaw simulation so the feel is predictable, weighty, and responsive without jitter.\n\n### 3.1 Torque & Tilt Equation\n* Let the beam have length $L$ (normalized from $x = -1.0$ on the far left to $x = +1.0$ on the far right, with the fulcrum at $x = 0$).\n* Total net torque $\\tau_{\\text{net}}$ at time $t$:\n  $$\\tau_{\\text{net}} = \\sum_{i} (m_i \\cdot x_i) + \\sum_{j} (m_{\\text{crowd}} \\cdot x_j) - k_{\\text{spring}} \\cdot \\theta - c_{\\text{damp}} \\cdot \\omega$$\n  * $m_i, x_i$: Mass and horizontal position on the beam of each player-dropped object.\n  * $m_{\\text{crowd}}, x_j$: Mass and horizontal position of each active crowd silhouette.\n  * $k_{\\text{spring}}$: Subtle restoring spring force so the beam naturally wants to hover near center when balanced.\n  * $c_{\\text{damp}}$: High angular damping factor so the seesaw moves like heavy, oiled wood\u2014never twitchy or overly bouncy.\n* Angular acceleration: $\\alpha = \\tau_{\\text{net}} / I_{\\text{beam}}$.\n\n### 3.2 Zone Thresholds\n* **The Golden Mean (Mediocre Zone):** $|\\theta| \\le 4.5^\\circ$\n  * Visual: Central bracket pulses with warm amber glow; spirit-level bubble turns sage/gold.\n  * Progression: Playtime unlock clock ticks at $1.0\\times$ speed.\n* **Drifting (Overachiever / Slacker Warning):** $4.5^\\circ < |\\theta| \\le 18^\\circ$\n  * Left side = *The Slackers* (muted terracotta indicator).\n  * Right side = *The Overachievers* (muted slate/charcoal indicator).\n  * Progression: Unlock clock pauses gently without penalty.\n* **Tipping Point (Soft Reset):** $|\\theta| > 18^\\circ$\n  * Friction drops to zero; items and silhouettes slide gently off the low end into a soft fade-out.\n  * Once cleared, $\\theta$ eases back to $0^\\circ$ over $1.5\\text{ seconds}$.\n\n---\n\n## 4. Crowd AI (\"Everyone Else\") Behaviors\nSilhouettes are small dark figures ($m_{\\text{crowd}} = 1.0$) that create continuous, readable momentum. Agents should implement a simple state machine for crowd entities:\n\n1. **Commute Wave (Every 12\u201318s):** Spawns $4\\text{ to }7$ silhouettes on one end of the beam walking at a steady, casual pace toward the opposite end. Gives the player clear visual anticipation to place counterweights.\n2. **The Overachiever / Slacker:** Spawns a single figure that walks briskly to the extreme edge ($x = \\pm 0.92$) and stands there, creating high leverage that requires a light counterweight on the opposite tip.\n3. **Object Interaction:**\n   * When a silhouette encounters a player object on the beam:\n     * **Hop Over:** Small objects (paperclips, pebbles) are stepped over seamlessly.\n     * **Lean / Chill:** Medium/Heavy objects (coffee mugs, boomboxes) have a $35\\%$ chance to make a passing silhouette stop and lean against them for $5\\text{--}10\\text{ seconds}$, temporarily anchoring their mass in that spot.\n4. **The Cleanup Crew (Object Lifecycle):**\n   * Each dropped object has a lifespan timer (e.g., $25\\text{ seconds}$).\n   * Once expired, the next silhouette walking toward the nearest edge will \"pick up\" the object (attaching it visually above or beside the silhouette) and carry it off-screen, cleanly freeing space on the beam.\n\n---\n\n## 5. Audio Engine & Dynamic Lo-Fi Soundtrack\nThe audio system is central to the experience. Use Web Audio API (or engine equivalent) with real-time DSP filtering tied directly to beam tilt $\\theta$.\n\n### 5.1 Soundtrack Vibe & Stem Architecture\n* **Musical Style:** 80\u201388 BPM dusty boom-bap / soulful lo-fi hip-hop (inspired by the melancholic piano loop and crisp snare pocket of Wu-Tang Clan's *\"C.R.E.A.M.\"*).\n* **Synchronized Stems (Looping seamlessly):**\n  1. **Stem A (Always Active):** Warm upright bassline + subtle vinyl crackle/hiss floor.\n  2. **Stem B (Golden Mean Core):** Dusty, slightly detuned Rhodes / soulful acoustic piano sample loop.\n  3. **Stem C (Golden Mean Groove):** Boom-bap kick and crisp, laid-back snare with swung hi-hats.\n\n### 5.2 Dynamic Tilt Modulation\n* **Inside Golden Mean ($|\\theta| \\le 4.5^\\circ$):**\n  * All 3 stems at $100\\%$ volume. Low-pass filter fully open ($20\\text{ kHz}$).\n* **Drifting Toward Extremes ($4.5^\\circ \\rightarrow 18^\\circ$):**\n  * Smoothly sweep a **Biquad Low-Pass Filter** on Stems B & C down from $20\\text{ kHz}$ to $350\\text{ Hz}$ (creating a warm \"underwater / muffled\" effect).\n  * Gradually duck Stem C (drums) volume down to $15\\%$, leaving mostly the lonely bassline and muffled piano until the player drops a weight to bring the beam back into the pocket.\n* **Tactile Foley:** Every object drop plays a soft, velocity-scaled foley sample (ceramic clink, wood thud, vinyl tap) pitched to a pentatonic scale matching the soundtrack's key.\n\n---\n\n## 6. Customization & Anti-Grind Progression\n* **No XP or High Scores:** The top-right HUD displays only a subtle clock (`00:43:12 PLAYED`) and a thin progress bar toward the next Vibe Pack.\n* **Vibe Packs (3 Weight Classes per Pack):**\n  * Each pack contains **Light ($m = 1.5$)**, **Medium ($m = 3.5$)**, and **Heavy ($m = 6.5$)** objects. Players can use a full set or mix-and-match individual items in a simple drawer menu.\n\n| Vibe Pack | Unlock Requirement | Light Item ($m=1.5$) | Medium Item ($m=3.5$) | Heavy Item ($m=6.5$) |\n| :--- | :--- | :--- | :--- | :--- |\n| **1. Everyday Desk** | Unlocked (Starter) | Paperclip / Sticky Note | Ceramic Coffee Mug | Thick Hardcover Manual |\n| **2. Analog Lounge** | 30 Mins Played | Cassette Tape | 7\" Vinyl Record | Vintage Boombox |\n| **3. Zen Garden** | 1.5 Hours Played | Smooth River Pebble | Terracotta Bonsai Pot | Moss-Covered Boulder |\n| **4. Sunday Morning** | 3.0 Hours Played | Slice of Toast | Stack of Pancakes | Cast-Iron Skillet |\n\n---\n\n## 7. UI / UX & Controls Specification\n* **Controls:**\n  * **Desktop:** Move mouse horizontally to position ghost drop-preview; Left-Click to drop. Scroll wheel or keys `1`, `2`, `3` to switch between Light, Medium, and Heavy items.\n  * **Mobile / Touch:** Touch and drag anywhere to slide the ghost drop-preview; lift finger to drop. Tap icons in the bottom dock to switch weight classes.\n* **HUD Layout (Minimalist):**\n  * **Center Screen:** The wooden beam on a rounded fulcrum, dashed amber Golden Mean bracket, and a horizontal spirit-level bubble bar floating just above the beam.\n  * **Bottom Center:** 3 clean hand-drawn icons representing the currently equipped Light, Medium, and Heavy objects (active item highlighted).\n  * **Top Right:** Playtime counter (`HH:MM:SS PLAYED`), lock icon, and thin unlock progress bar. Tapping this opens the subtle Vibe Pack customization drawer without pausing the music.\n  * **Top Left:** Minimalist audio mute/lo-fi filter toggle icon.\n\n---\n\n## 8. Implementation Milestones for Coding Agents\n1. **Milestone 1 (Core Sandbox):** Set up HTML5 Canvas / WebGL scene with the textured background, central fulcrum, tilting wooden beam, and spirit-level indicator. Implement basic torque physics and click-to-drop placeholder shapes with 3 weight tiers.\n2. **Milestone 2 (Crowd AI & Lifecycle):** Implement silhouette spawning (Commute Waves & Edge Stragglers), walking animations, leaning behaviors, and the 25-second object pickup/carry-off cleanup loop.\n3. **Milestone 3 (Dynamic Audio Engine):** Integrate Web Audio API multi-stem player with real-time low-pass filter and stem volume crossfading driven by beam angle $|\\theta|$, plus pitch-matched drop foley.\n4. **Milestone 4 (Art Polish & Vibe Packs):** Add grain shader/overlay, hand-drawn sprites for the 4 Vibe Packs, local-storage playtime tracking, and the slide-out customization drawer.",
+  "planned_by": {
+    "agent": "gemini",
+    "model": null,
+    "run_id": 159
+  },
+  "status": "draft",
+  "created_at": "2026-11-30T16:02:34+00:00",
+  "last_run_id": null,
+  "steps": [
+    {
+      "number": 1,
+      "title": "Backdrop texture art",
+      "worker": "comfyui",
+      "input": "prompt=minimalist warm lo-fi album cover illustration background, smooth vertical gradient from muted terracotta #C87A5A at top through warm oatmeal #E6DEC8 in middle to muted sage green #8E9B82 at bottom, subtle analog film grain, faint vinyl dust speckles, hand-painted matte gouache paper texture, completely empty scene, no objects, no silhouettes, no text\ncount=1\nout=assets/generated\nname=backdrop",
+      "reason": "Background art is free to generate in ComfyUI.",
+      "after": [],
+      "file": null,
+      "task_type": "other",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 2,
+      "title": "Wooden beam grain texture",
+      "worker": "comfyui",
+      "input": "prompt=seamless flat hand-drawn dark oiled walnut wood grain texture, warm charcoal brown #2B2825 with subtle muted ochre wood fibers, warm grainy album cover illustration style, soft matte finish, top-down flat surface, no text, no objects\ncount=1\nout=assets/generated\nname=wood_grain",
+      "reason": "Textures are free to generate in ComfyUI.",
+      "after": [],
+      "file": null,
+      "task_type": "other",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 3,
+      "title": "Starter pack labels and UI copy",
+      "worker": "ollama",
+      "input": "Write concise, warm, anti-optimization UI copy for the zen physics game Mediocrity (Everyday Desk starter pack). Include:\n1. Short names and 5-to-8-word flavor captions for the 3 starter weight classes: Light (Paperclip & Sticky Note), Medium (Ceramic Coffee Mug), Heavy (Thick Hardcover Manual).\n2. Short subtle zone labels for left drift (The Slackers), center balance (The Golden Mean), and right drift (The Overachievers).\n3. Three ultra-short (3-to-5-word) calm status whispers for soft reset when the beam tips gently. Output clean Markdown.",
+      "reason": "Short item names and UI copy are free with Ollama.",
+      "after": [],
+      "file": "notes/ui_copy.md",
+      "task_type": "other",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 4,
+      "title": "HTML5 canvas scaffold and game loop",
+      "worker": "agent",
+      "input": "Create the plain HTML5 Canvas + JavaScript project scaffold for Mediocrity (`index.html`, `styles.css`, `js/config.js`, `js/main.js`). Strictly follow project.yaml conventions: classic `<script src>` tags loaded in order, NO `type=\"module\"`, NO `import`/`export`, NO `fetch()` of local files, and fully playable when `index.html` is opened directly by double-click (`file://`). Configure the warm palette (`#C87A5A`, `#E6DEC8`, `#8E9B82`, `#2B2825`, `#F4C97A`), responsive Portrait/Landscape full-viewport Canvas with devicePixelRatio scaling, graceful loading of `assets/generated/backdrop.png` and `assets/generated/wood_grain.png` (with procedural Canvas fallbacks if missing), and a fixed-timestep update + render loop.",
+      "reason": "Project setup, responsive canvas, and game loop require a coding agent.",
+      "after": [
+        1,
+        2
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 5,
+      "title": "Seesaw torque physics and soft reset",
+      "worker": "agent",
+      "input": "Implement `js/physics.js` (classic global namespace, no modules) for Mediocrity's deterministic 2D seesaw simulation per GDD section 3. Model beam coordinates normalized from `x = -1.0` to `+1.0` with fulcrum at `x = 0`, net torque `tau_net = sum(m_i * x_i) - k_spring * theta - c_damp * omega`, and angular acceleration `alpha = tau_net / I_beam` tuned for heavy, oiled-wood feel without jitter. Define the 3 Everyday Desk weight tiers (`Light m=1.5`, `Medium m=3.5`, `Heavy m=6.5`), falling drop physics that land items onto the tilted beam surface, zone detection (`|theta| <= 4.5 deg` Golden Mean, `4.5 < |theta| <= 18 deg` Drifting Slackers left / Overachievers right, `|theta| > 18 deg` Tipping Point), and Soft Reset (friction drops to zero, objects slide gently off the low end and fade out, then `theta` eases smoothly back to `0 deg` over 1.5 seconds with no Game Over screen).",
+      "reason": "Deterministic torque physics and state transitions require a coding agent.",
+      "after": [
+        4
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 6,
+      "title": "Beam, fulcrum, and placeholder object renderer",
+      "worker": "agent",
+      "input": "Implement `js/renderer.js` matching the warm, grainy hand-drawn album-cover aesthetic of `Base Image.jpg`. Render the textured backdrop (with subtle analog grain/dust overlay), soft ground shadow, rounded dark wooden fulcrum, and thick tilting wooden balance beam (clipped `wood_grain.png` or procedural wood strokes with dark ink outline). Render the central glowing dotted/dashed amber Golden Mean bracket (`#F4C97A`) that pulses warmly while `|theta| <= 4.5 deg`, and render distinct hand-drawn-style placeholder shapes for the 3 Everyday Desk weight tiers (sticky note/paperclip, ceramic coffee mug, thick hardcover manual) that rotate with the beam, settle cleanly on landing, and slide/fade smoothly into mist during soft reset.",
+      "reason": "Custom 2D Canvas rendering and visual alignment with physics require a coding agent.",
+      "after": [
+        4,
+        5
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 7,
+      "title": "Desktop and touch drop controls",
+      "worker": "agent",
+      "input": "Implement `js/input.js` for one-handed desktop and mobile controls per GDD section 7. Desktop: horizontal mouse movement slides a translucent ghostly drop-preview of the currently selected weight tier along the top drop-zone with a subtle alignment guide; Left-Click drops the item; mouse wheel or keys `1`, `2`, `3` switch between Light, Medium, and Heavy. Mobile/Touch: touch-and-drag anywhere on the playfield slides the ghost preview horizontally and lifting the finger drops the item, without interfering with HUD dock taps. Include brief drop debouncing so accidental double-drops do not occur.",
+      "reason": "Pointer, touch, and keyboard input handling require a coding agent.",
+      "after": [
+        5,
+        6
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 8,
+      "title": "Spirit-level indicator and minimalist HUD",
+      "worker": "agent",
+      "input": "Implement `js/data.js` (incorporating the labels/copy drafted in `notes/ui_copy.md` as plain JS data so no `fetch()` is needed) and `js/hud.js` for the minimalist HUD matching `Base Image.jpg` and GDD section 7. Include: (1) the floating horizontal spirit-level bar above the beam with terracotta left zone, sage/gold center Golden Mean zone, charcoal right zone, and smoothly animated level bubble; (2) subtle Slacker/Overachiever drift indicators; (3) bottom-center dock with 3 hand-drawn-style selectable icons for Light, Medium, and Heavy (active tier highlighted, clickable and tappable); (4) top-right playtime counter (`HH:MM:SS PLAYED`) that ticks at 1.0x inside the Golden Mean and gently pauses while drifting, paired with a lock icon and thin progress bar; and (5) top-left minimalist audio mute button stub wired for future audio integration.",
+      "reason": "HUD rendering, interactive dock controls, and playtime clock logic require a coding agent.",
+      "after": [
+        3,
+        6,
+        7
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 9,
+      "title": "Physics unit tests and file:// checks (milestone 1)",
+      "worker": "agent",
+      "input": "Add a deterministic test script (`tests/physics.test.js` runnable with Node, loading `js/config.js` and `js/physics.js` via `vm` or global eval without modifying the game's classic-script architecture) that verifies: torque direction and leverage (`m * x`), heavy damping stability without oscillation blowup, exact mass tiers (`1.5`, `3.5`, `6.5`), zone thresholds (`4.5 deg` and `18 deg`), soft-reset slide-off and 1.5s return to `0 deg`, and Golden Mean playtime clock ticking/pausing. Also verify `index.html` and all `js/*.js` files use only classic `<script src>` tags with no `type=\"module\"`, no `import`/`export`, and no `fetch()`, fix any defects found, and update `STATE.md`.",
+      "reason": "Writing automated tests and fixing integration issues require a coding agent.",
+      "after": [
+        5,
+        8
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 10,
+      "title": "Independent review",
+      "worker": "agent",
+      "input": "Review everything this plan built, as a reviewer who wrote none of it. Check that it works, matches what each step asked for, and has no bugs. List each problem as HIGH, MED or LOW with the file and line. Do not change any files.",
+      "reason": "every plan is reviewed by an agent that did none of it",
+      "after": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "file": null,
+      "task_type": "review",
+      "verdict": "ok",
+      "note": "added by the hub: an agent that worked on none of this plan's steps reviews it",
+      "hint": "",
+      "final": true,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    }
+  ]
+}

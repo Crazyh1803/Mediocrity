@@ -13,4 +13,5 @@
 ## Watch out for
 
 ## Recent runs
+- #159 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: gemini, done
 - #158 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: claude_code, failed
