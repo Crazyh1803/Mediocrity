@@ -1,0 +1,228 @@
+{
+  "description": "the living crowd should inhabit both sides of the plank, occupy it and move in between the two.  some can jump off the side, some stay. add sound effects for the items being dropped, to sound how they might sound hitting a piece of wood.",
+  "planned_by": {
+    "agent": "claude_code",
+    "model": "haiku",
+    "run_id": 181
+  },
+  "status": "draft",
+  "created_at": "2026-11-30T19:33:38+00:00",
+  "last_run_id": null,
+  "steps": [
+    {
+      "number": 1,
+      "title": "Impact sound notes per material",
+      "worker": "ollama",
+      "input": "Write one line per material, in this order: wood, metal, glass, ceramic, stone, cloth, paper, plastic, rubber, fruit, soft (a bag of stuff). Each line has the form 'material: sound character | pitch (low, mid or high) | decay in ms | how it sounds when it hits a piece of wood'. Use 12 words or fewer for the last field. Output only the 11 lines, no headings and no other text.",
+      "reason": "short descriptive text, which the free local model can draft",
+      "after": [],
+      "file": "notes/impact_sounds.md",
+      "task_type": "other",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 2,
+      "title": "Item impact sounds on drop",
+      "worker": "agent",
+      "input": "Read notes/impact_sounds.md and js/data.js, js/physics.js, js/main.js. Map every droppable item in data.js to one material from the notes. Add js/sound.js: a WebAudio synth (no audio files, no new dependencies) that plays a short impact on a wooden plank for each material, using the pitch, decay and character from the notes (noise burst plus a damped sine for wood, ringing for glass and metal, dull thud for cloth). Trigger it when an item lands on the plank, from the existing landing event. Start the AudioContext only after a user gesture. Add a mute flag in js/config.js. Keep the diff minimal.",
+      "reason": "game logic and browser audio code need an agent",
+      "after": [
+        1
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 3,
+      "title": "Sound mapping tests",
+      "worker": "agent",
+      "input": "Write tests for the item-to-material mapping and the per-material sound parameter lookup in js/sound.js, separate from the AudioContext. Cover every droppable item in data.js, unknown items falling back to a default, and the mute flag. Use the project's existing test setup. Do not change the game logic.",
+      "reason": "tests for new logic should come from an independent author",
+      "after": [
+        2
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 4,
+      "title": "Plank sides and crowd side model",
+      "worker": "agent",
+      "input": "Read js/crowd.js, js/physics.js, js/config.js and js/renderer.js. Give each crowd member a side (left of plank, right of plank, or on plank) and a state (idle, walking, crossing, on-plank, jumping). Put the plank's left and right edge positions and the crowd size per side in js/config.js. Keep the existing crowd behaviour working. Do not add new dependencies.",
+      "reason": "crowd state and geometry is game logic for an agent",
+      "after": [],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 5,
+      "title": "Crossing the plank between sides",
+      "worker": "agent",
+      "input": "In js/crowd.js, members on one side walk onto the plank and across it to the other side at random intervals, then settle and wait again. Use the side model and states from the previous step. Walking speed comes from config.js. Members must never overlap one another on the way.",
+      "reason": "movement logic in game code",
+      "after": [
+        4
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 6,
+      "title": "Plank occupancy and spacing",
+      "worker": "agent",
+      "input": "In js/crowd.js, a member on the plank stands on the wood surface, keeps a minimum spacing from other members, and stays there until it leaves. Limit how many can be on the plank at once, with the limit in config.js. Members waiting to cross queue at the edge. Make sure no member is stuck when the plank is full.",
+      "reason": "occupancy rules are game logic",
+      "after": [
+        5
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 7,
+      "title": "Jumping off the plank",
+      "worker": "agent",
+      "input": "Some members on the plank (a chance set in config.js) jump off its side. Add a ballistic arc in js/physics.js with gravity from the existing physics constants. The member lands on the ground of the side it jumped toward, then resumes idle behaviour on that side. Members who do not jump stay put.",
+      "reason": "physics and game state need an agent",
+      "after": [
+        6
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 8,
+      "title": "Draw crowd on both sides and the plank",
+      "worker": "agent",
+      "input": "Update js/renderer.js so crowd members draw on the left side, the right side, on the plank and in mid-air during a jump. Sort by depth so people on the plank overlap the wood correctly and jumpers draw above the ground. Use the existing sprite or placeholder code path. Do not change the backdrop or wood-grain assets.",
+      "reason": "rendering code is for an agent",
+      "after": [
+        6,
+        7
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 9,
+      "title": "Crowd behaviour tests",
+      "worker": "agent",
+      "input": "Write tests for the crowd side model, crossing, occupancy limit, spacing and jump landing in js/crowd.js and js/physics.js, using the project's existing test setup. Cover a full plank with waiting members and a member that jumps and lands on the correct side. Do not change game logic to pass tests without reporting it.",
+      "reason": "tests for new logic should come from an independent author",
+      "after": [
+        8
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 10,
+      "title": "Update project state notes",
+      "worker": "agent",
+      "input": "Update STATE.md and decisions.md to record the plank-side crowd model, the jump and occupancy rules, and the item impact sound design. Keep the edit short and in the existing style.",
+      "reason": "project docs need an agent that can edit files",
+      "after": [
+        3,
+        9
+      ],
+      "file": null,
+      "task_type": "docs",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 11,
+      "title": "Independent review",
+      "worker": "agent",
+      "input": "Review everything this plan built, as a reviewer who wrote none of it. Check that it works, matches what each step asked for, and has no bugs. List each problem as HIGH, MED or LOW with the file and line. Do not change any files.",
+      "reason": "every plan is reviewed by an agent that did none of it",
+      "after": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "file": null,
+      "task_type": "review",
+      "verdict": "ok",
+      "note": "added by the hub: an agent that worked on none of this plan's steps reviews it",
+      "hint": "",
+      "final": true,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    }
+  ]
+}

@@ -38,6 +38,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #181 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
 - #180 Plan 171, step 9: Independent review: gemini, done
 - #179 Plan 171, step 8: Record crowd design and state (milestone 1): claude_code, done; decisions.md
 - #178 Plan 171, step 7: Crowd and physics tests: claude_code, done; tests/crowd.test.js
@@ -45,4 +46,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #176 Plan 171, step 5: Wire crowd into game loop: claude_code, done; js/main.js, tests/main.test.js
 - #175 Plan 171, step 4: Crowd mass in physics: claude_code, done; js/physics.js, tests/physics.test.js
 - #174 Plan 171, step 3: Commute wave spawner: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
-- #173 Plan 171, step 2: Silhouette entity and state machine: claude_code, done; index.html, js/config.js, js/crowd.js +1 more
