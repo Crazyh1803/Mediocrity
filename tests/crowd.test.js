@@ -308,6 +308,166 @@ test('every state but jumping weighs on the plank, in both mass readouts', () =>
 });
 
 // -----------------------------------------------------------------------------
+// Crossing between sides
+// -----------------------------------------------------------------------------
+const SPACING = SETTINGS.MIN_SPACING;
+const OUTERMOST = SETTINGS.PLANK_RIGHT_X + 2 * SETTINGS.SIZE_PER_SIDE * SPACING;
+
+function assertCrossersApart(crowd, when) {
+  for (const crosser of crowd.figures.filter((f) => f.state === Crowd.STATES.CROSSING)) {
+    for (const other of crowd.figures) {
+      if (other !== crosser) {
+        const gap = Math.abs(other.x - crosser.x);
+        assert.ok(gap >= SPACING - 1e-9, 'figures ' + crosser.id + '/' + other.id + ' gap ' + gap + ' at ' + when);
+      }
+    }
+  }
+}
+
+// An idle side member, `spots` places out, that is ready to cross at once
+function ready(crowd, side, spots, options) {
+  const x = side * (SETTINGS.PLANK_RIGHT_X + spots * SPACING);
+  const figure = Crowd.spawn(crowd, { x, state: Crowd.STATES.IDLE, ...options });
+  figure.restTime = 0;
+  return figure;
+}
+
+test('a side member walks across at the configured speed, settles and waits again', () => {
+  const { IDLE, CROSSING } = Crowd.STATES;
+  for (const from of [-1, 1]) {
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1000;
+    const figure = ready(crowd, from, 1);
+
+    Crowd.update(crowd, STEP);
+    assert.equal(figure.state, CROSSING);
+    assert.equal(figure.direction, -from);
+
+    const start = figure.x;
+    Crowd.update(crowd, 1);
+    near(figure.x, start - from * SETTINGS.CASUAL_WALK_SPEED);
+
+    for (let i = 0; figure.state === CROSSING; i++) {
+      assert.ok(i < 40, 'never arrived');
+      Crowd.update(crowd, 1);
+    }
+    assert.equal(figure.state, IDLE);
+    assert.equal(figure.side, from < 0 ? Crowd.SIDES.RIGHT : Crowd.SIDES.LEFT);
+    near(figure.x, -from * OUTERMOST);
+    assert.equal(figure.direction, from);
+    assert.ok(figure.restTime >= SETTINGS.CROSS_WAIT_MIN_SEC);
+
+    const settled = figure.x;
+    Crowd.update(crowd, SETTINGS.CROSS_WAIT_MIN_SEC / 2);
+    assert.equal(figure.x, settled);
+  }
+});
+
+test('only the member nearest the plank sets off, and a faster follower queues', () => {
+  const { IDLE, CROSSING } = Crowd.STATES;
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1000;
+  const slow = ready(crowd, -1, 1, { speed: 0.05 });
+  const fast = ready(crowd, -1, 2, { speed: 0.2 });
+
+  Crowd.update(crowd, STEP);
+  assert.equal(slow.state, CROSSING);
+  assert.equal(fast.state, IDLE);
+
+  let together = false;
+  for (let i = 0; slow.state === CROSSING || fast.state === CROSSING; i++) {
+    assert.ok(i < 6000, 'never arrived');
+    Crowd.update(crowd, STEP);
+    together = together || (slow.state === CROSSING && fast.state === CROSSING);
+    assertCrossersApart(crowd, i * STEP);
+  }
+  assert.ok(together);
+  assert.equal(fast.side, Crowd.SIDES.RIGHT);
+  near(slow.x - fast.x, SPACING);
+});
+
+test('crossers on opposite sides take turns', () => {
+  const { CROSSING } = Crowd.STATES;
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1000;
+  const left = ready(crowd, -1, 3);
+  const right = ready(crowd, 1, 3);
+
+  Crowd.update(crowd, STEP);
+  assert.equal([left, right].filter((f) => f.state === CROSSING).length, 1);
+  for (let i = 0; i < 30; i++) {
+    Crowd.update(crowd, 1);
+    assert.ok([left, right].filter((f) => f.state === CROSSING).length <= 1);
+  }
+});
+
+test('nobody sets off while a commuter is out, and a due wave waits for crossers', () => {
+  const { IDLE, CROSSING } = Crowd.STATES;
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1000;
+  const commuter = Crowd.spawn(crowd, { x: 0.9, direction: 1, state: LEAVING });
+  const figure = ready(crowd, -1, 1);
+
+  Crowd.update(crowd, STEP);
+  assert.equal(figure.state, IDLE);
+  for (let i = 0; crowd.figures.includes(commuter); i++) {
+    assert.ok(i < 10, 'commuter never left');
+    Crowd.update(crowd, 1);
+  }
+  Crowd.update(crowd, STEP);
+  assert.equal(figure.state, CROSSING);
+
+  crowd.timeToNextWave = 0;
+  for (let i = 0; figure.state === CROSSING; i++) {
+    assert.ok(i < 40, 'never arrived');
+    assert.equal(crowd.figures.length, 1);
+    assert.equal(crowd.pending.length, 0);
+    Crowd.update(crowd, 1);
+  }
+  assert.ok(crowd.figures.length + crowd.pending.length > 1, 'the held wave started');
+});
+
+test('over a long run crossers never overlap, and crossings and waves both continue', () => {
+  const { CROSSING } = Crowd.STATES;
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+    const members = Array.from(crowd.figures);
+    const arrivals = { left: 0, right: 0 };
+    const crossed = new Set();
+    let lastArrival = 0;
+    let lastWave = 0;
+    let most = 0;
+    let previousId = crowd.nextId;
+
+    for (let i = 1; i <= Math.round(1800 / STEP); i++) {
+      const crossing = members.filter((f) => f.state === CROSSING);
+      Crowd.update(crowd, STEP);
+      const time = i * STEP;
+      assertCrossersApart(crowd, 'seed ' + seed + ' time ' + time);
+      most = Math.max(most, members.filter((f) => f.state === CROSSING).length);
+      for (const figure of crossing) {
+        if (figure.state !== CROSSING) {
+          arrivals[figure.side]++;
+          crossed.add(figure.id);
+          lastArrival = time;
+        }
+      }
+      if (crowd.nextId !== previousId) {
+        previousId = crowd.nextId;
+        lastWave = time;
+      }
+      assert.ok(time - lastArrival < 150, 'seed ' + seed + ': crossings stopped at ' + time);
+      assert.ok(time - lastWave < 150, 'seed ' + seed + ': waves stopped at ' + time);
+    }
+
+    assert.ok(arrivals.left > 0 && arrivals.right > 0);
+    assert.equal(crossed.size, members.length, 'seed ' + seed + ': someone never crossed');
+    assert.ok(most > 1, 'seed ' + seed + ': never more than one crosser');
+    assert.ok(members.every((f) => crowd.figures.includes(f)));
+  }
+});
+
+// -----------------------------------------------------------------------------
 // Specified values (literals, so a config change cannot pass unnoticed)
 // -----------------------------------------------------------------------------
 test('each silhouette has a mass of exactly 1.0', () => {

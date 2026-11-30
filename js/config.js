@@ -104,7 +104,15 @@
     // of it, and anything between (edges included) is on the plank
     PLANK_LEFT_X: PLANK_LEFT_X,
     PLANK_RIGHT_X: PLANK_RIGHT_X,
-    SIZE_PER_SIDE: 4 // Members Crowd.populateSides places on each side
+    SIZE_PER_SIDE: 4, // Members Crowd.populateSides places on each side
+
+    // Crossing from one side to the other, at CASUAL_WALK_SPEED
+    // About one figure's width. Each side has 2 * SIZE_PER_SIDE spots this far
+    // apart, so either side can hold everyone
+    MIN_SPACING: 0.04,
+    // How long a settled member waits before it is ready to cross, random per wait
+    CROSS_WAIT_MIN_SEC: 8.0,
+    CROSS_WAIT_MAX_SEC: 30.0
   };
 
   var WEIGHT_TIERS = {
