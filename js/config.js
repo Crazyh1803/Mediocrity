@@ -1,0 +1,156 @@
+(function (root) {
+  'use strict';
+
+  var Mediocrity = root.Mediocrity = root.Mediocrity || {};
+
+  var DEG_TO_RAD = Math.PI / 180;
+  var RAD_TO_DEG = 180 / Math.PI;
+
+  var PALETTE = {
+    terracotta: '#C87A5A',
+    oatmeal: '#E6DEC8',
+    sage: '#8E9B82',
+    charcoal: '#2B2825',
+    amber: '#F4C97A',
+
+    // Supporting warm tones derived from the five core palette swatches
+    ink: '#1E1B18',
+    walnutMid: '#3D322B',
+    walnutGrain: '#594638',
+    slate: '#474A48',
+    creamLight: '#F3EDE0',
+    shadow: 'rgba(43, 40, 37, 0.24)',
+    amberGlow: 'rgba(244, 201, 122, 0.55)',
+    mist: 'rgba(230, 222, 200, 0.85)'
+  };
+
+  var ASSETS = {
+    backdrop: 'assets/generated/backdrop.png',
+    woodGrain: 'assets/generated/wood_grain.png'
+  };
+
+  var LOOP = {
+    FIXED_DT: 1 / 60,
+    MAX_FRAME_DT: 0.1,
+    MAX_SUBSTEPS: 6
+  };
+
+  var CANVAS = {
+    MAX_DPR: 2,
+    MIN_WIDTH: 240,
+    MIN_HEIGHT: 320
+  };
+
+  var GOLDEN_MEAN_DEG = 4.5;
+  var TIPPING_POINT_DEG = 18.0;
+
+  var PHYSICS = {
+    BEAM_MIN_X: -1.0,
+    BEAM_MAX_X: 1.0,
+    DROP_MIN_X: -0.92,
+    DROP_MAX_X: 0.92,
+
+    GOLDEN_MEAN_DEG: GOLDEN_MEAN_DEG,
+    TIPPING_POINT_DEG: TIPPING_POINT_DEG,
+    GOLDEN_MEAN_RAD: GOLDEN_MEAN_DEG * DEG_TO_RAD,
+    TIPPING_POINT_RAD: TIPPING_POINT_DEG * DEG_TO_RAD,
+
+    // Heavy oiled-wood seesaw constants (tau_net = sum(m*x) - k*theta - c*omega)
+    INERTIA: 10.5,
+    SPRING_K: 4.8,
+    DAMPING_C: 9.2,
+    MAX_ANGULAR_VEL: 2.2,
+
+    // Drop and soft-reset timing
+    DROP_GRAVITY: 2.6,
+    SOFT_RESET_DURATION: 1.5,
+    SLIDE_GRAVITY: 2.4,
+    OBJECT_LIFESPAN: 25.0,
+    CROWD_MASS: 1.0
+  };
+
+  var WEIGHT_TIERS = {
+    light: {
+      id: 'light',
+      index: 0,
+      key: '1',
+      label: 'Light',
+      itemName: 'Paperclip & Sticky Note',
+      mass: 1.5,
+      radiusNorm: 0.042
+    },
+    medium: {
+      id: 'medium',
+      index: 1,
+      key: '2',
+      label: 'Medium',
+      itemName: 'Ceramic Coffee Mug',
+      mass: 3.5,
+      radiusNorm: 0.062
+    },
+    heavy: {
+      id: 'heavy',
+      index: 2,
+      key: '3',
+      label: 'Heavy',
+      itemName: 'Thick Hardcover Manual',
+      mass: 6.5,
+      radiusNorm: 0.088
+    }
+  };
+
+  var WEIGHT_TIER_ORDER = ['light', 'medium', 'heavy'];
+
+  var ZONES = {
+    GOLDEN_MEAN: 'golden_mean',
+    SLACKERS: 'slackers',
+    OVERACHIEVERS: 'overachievers',
+    TIPPING: 'tipping'
+  };
+
+  var LAYOUT = {
+    landscape: {
+      beamWidthRatio: 0.80,
+      beamMaxHeightRatio: 1.18,
+      beamMaxPx: 920,
+      beamThicknessRatio: 0.032,
+      minBeamThickness: 18,
+      fulcrumYRatio: 0.60,
+      fulcrumWidthRatio: 0.13,
+      fulcrumHeightRatio: 0.145,
+      dropZoneYRatio: 0.17,
+      levelBarYRatio: 0.31,
+      dockYRatio: 0.895,
+      referenceBeamPx: 800
+    },
+    portrait: {
+      beamWidthRatio: 0.88,
+      beamMaxHeightRatio: 0.62,
+      beamMaxPx: 680,
+      beamThicknessRatio: 0.042,
+      minBeamThickness: 16,
+      fulcrumYRatio: 0.58,
+      fulcrumWidthRatio: 0.16,
+      fulcrumHeightRatio: 0.18,
+      dropZoneYRatio: 0.21,
+      levelBarYRatio: 0.35,
+      dockYRatio: 0.88,
+      referenceBeamPx: 600
+    }
+  };
+
+  Mediocrity.Config = {
+    VERSION: '0.1.0',
+    DEG_TO_RAD: DEG_TO_RAD,
+    RAD_TO_DEG: RAD_TO_DEG,
+    PALETTE: PALETTE,
+    ASSETS: ASSETS,
+    LOOP: LOOP,
+    CANVAS: CANVAS,
+    PHYSICS: PHYSICS,
+    WEIGHT_TIERS: WEIGHT_TIERS,
+    WEIGHT_TIER_ORDER: WEIGHT_TIER_ORDER,
+    ZONES: ZONES,
+    LAYOUT: LAYOUT
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

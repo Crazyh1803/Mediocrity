@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#C87A5A">
+  <title>Mediocrity</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <canvas id="game-canvas" aria-label="Mediocrity balance beam canvas"></canvas>
+    <div id="hud-root" class="hud-root" aria-live="polite"></div>
+  </div>
+
+  <!-- Classic scripts loaded in deterministic order (file:// compatible) -->
+  <script src="js/config.js"></script>
+  <!-- Subsequent milestone scripts load here before js/main.js:
+       js/data.js, js/physics.js, js/renderer.js, js/input.js, js/hud.js -->
+  <script src="js/main.js"></script>
+</body>
+</html>
