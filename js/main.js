@@ -515,6 +515,7 @@
       muted: false,
       playtimeSeconds: 0,
       physics: null,
+      crowd: null,
       input: null,
       hud: null
     };
@@ -568,6 +569,8 @@
         state.physics = Mediocrity.Physics.init(Config, state);
       }
 
+      resetCrowd();
+
       if (Mediocrity.Renderer && typeof Mediocrity.Renderer.init === 'function') {
         Mediocrity.Renderer.init(ctx, assets, Config);
       }
@@ -581,6 +584,49 @@
       }
     }
 
+    // The world shares the crowd's figures array, so the renderer draws the
+    // silhouettes, a soft reset slides them off, and their weight counts once
+    function resetCrowd() {
+      if (!Mediocrity.Crowd || !state.physics) {
+        return;
+      }
+      state.crowd = Mediocrity.Crowd.createCrowd();
+      state.physics.crowd = state.crowd.figures;
+    }
+
+    function stepWorld(dt) {
+      var world = state.physics;
+      var crowd = state.crowd;
+      var wasResetting = Boolean(world && world.mode === 'soft_reset');
+
+      // Crowd.update also runs the commute-wave spawner. Both are held during a
+      // soft reset so nobody new walks onto the beam while it clears.
+      if (crowd && !wasResetting) {
+        Mediocrity.Crowd.update(crowd, dt);
+      }
+
+      Mediocrity.Physics.step(world, dt, crowd);
+
+      if (crowd) {
+        if (world.mode === 'soft_reset') {
+          crowd.pending.length = 0; // Drop the rest of any wave in progress
+        } else if (wasResetting) {
+          resetCrowd(); // Soft reset finished: start a fresh wave timer
+        }
+      }
+    }
+
+    function restart() {
+      if (Mediocrity.Physics && typeof Mediocrity.Physics.resetWorld === 'function') {
+        Mediocrity.Physics.resetWorld(state.physics);
+      }
+      resetCrowd();
+      if (Mediocrity.Renderer && typeof Mediocrity.Renderer.resetVisualState === 'function') {
+        Mediocrity.Renderer.resetVisualState();
+      }
+      accumulator = 0;
+    }
+
     function fixedUpdate(dt) {
       state.elapsed += dt;
       state.ticks += 1;
@@ -591,7 +637,7 @@
 
       if (Mediocrity.Physics) {
         if (typeof Mediocrity.Physics.step === 'function') {
-          Mediocrity.Physics.step(state.physics, dt);
+          stepWorld(dt);
         } else if (typeof Mediocrity.Physics.update === 'function') {
           Mediocrity.Physics.update(dt, state);
         }
@@ -704,6 +750,7 @@
       resize: resize,
       start: start,
       stop: stop,
+      restart: restart,
       stepOnce: function (dt) {
         fixedUpdate(dt || Config.LOOP.FIXED_DT);
       },

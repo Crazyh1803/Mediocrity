@@ -1,0 +1,132 @@
+'use strict';
+
+// Run from the project folder:  node tests/main.test.js
+// Boots js/main.js in a vm context with a stub DOM. Renderer, input and HUD are
+// not loaded; this covers only the game-loop wiring of the crowd.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function bootGame() {
+  // Accepts any canvas call; every method returns the same stub
+  const ctx = new Proxy(function () {}, {
+    get: (target, key) => (key === Symbol.toPrimitive ? () => 0 : ctx),
+    set: () => true,
+    apply: () => ctx
+  });
+  const canvas = () => ({ width: 0, height: 0, getContext: () => ctx });
+  const gameCanvas = canvas();
+  const frames = [];
+
+  const context = vm.createContext({
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    addEventListener() {},
+    requestAnimationFrame: (fn) => frames.push(fn),
+    cancelAnimationFrame() {},
+    document: {
+      readyState: 'complete',
+      addEventListener() {},
+      getElementById: (id) => (id === 'game-canvas' ? gameCanvas : null),
+      createElement: canvas
+    }
+  });
+  context.window = context;
+
+  for (const file of ['js/config.js', 'js/physics.js', 'js/crowd.js', 'js/main.js']) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), context, { filename: file });
+  }
+
+  const { app, Config, Physics, Crowd } = context.Mediocrity;
+  let time = 0;
+  function runFrames(count) {
+    for (let i = 0; i < count; i++) {
+      time += 1000 * Config.LOOP.FIXED_DT * 1.01;
+      frames.shift()(time);
+    }
+  }
+
+  return { app, state: app.state, Config, Physics, Crowd, runFrames };
+}
+
+test('the game starts with a crowd shared with the physics world', () => {
+  const { state } = bootGame();
+  assert.ok(state.crowd);
+  assert.equal(state.physics.crowd, state.crowd.figures);
+});
+
+test('frames move the crowd, run the wave timer and weigh on the beam', () => {
+  const { state, Crowd, runFrames } = bootGame();
+  const figure = Crowd.spawn(state.crowd, { x: 0.2, direction: 1 });
+  const timer = state.crowd.timeToNextWave;
+
+  runFrames(11);
+
+  assert.ok(figure.x > 0.2);
+  assert.ok(state.crowd.timeToNextWave < timer);
+  assert.ok(Math.abs(state.physics.crowdTorque - figure.mass * figure.x) < 1e-9);
+});
+
+test('a due commute wave puts figures on the beam', () => {
+  const { state, app } = bootGame();
+  state.crowd.timeToNextWave = 0.001;
+  app.stepOnce();
+  assert.equal(state.crowd.figures.length, 1);
+  assert.ok(state.crowd.pending.length > 0);
+});
+
+test('the crowd holds still while the game is paused', () => {
+  const { state, Crowd, runFrames } = bootGame();
+  const figure = Crowd.spawn(state.crowd, { x: 0.2, direction: 1 });
+  const timer = state.crowd.timeToNextWave;
+  state.paused = true;
+
+  runFrames(30);
+
+  assert.equal(figure.x, 0.2);
+  assert.equal(state.crowd.timeToNextWave, timer);
+});
+
+test('restart empties the beam and starts a fresh crowd', () => {
+  const { state, app, Physics, Crowd } = bootGame();
+  const before = state.crowd;
+  Crowd.spawn(before, { x: 0.2 });
+  before.pending.push({ delay: 1, direction: 1 });
+  Physics.placeObject(state.physics, 'light', -0.3);
+
+  app.restart();
+
+  assert.notEqual(state.crowd, before);
+  assert.equal(state.crowd.figures.length, 0);
+  assert.equal(state.crowd.pending.length, 0);
+  assert.equal(state.physics.objects.length, 0);
+  assert.equal(state.physics.crowd, state.crowd.figures);
+});
+
+test('a soft reset clears the crowd, holds the spawner, then resets it', () => {
+  const { state, app, Physics, Crowd } = bootGame();
+  const before = state.crowd;
+  Crowd.spawn(before, { x: 0.4 });
+  before.pending.push({ delay: 0.1, direction: 1 });
+  Physics.triggerSoftReset(state.physics, 1);
+
+  app.stepOnce();
+  assert.equal(before.pending.length, 0);
+  before.timeToNextWave = 0.001;
+
+  for (let i = 0; i < 3000 && state.physics.mode === 'soft_reset'; i++) {
+    app.stepOnce();
+    assert.ok(before.figures.every((f) => f.state === 'sliding'));
+  }
+
+  assert.equal(state.physics.mode, 'active');
+  assert.notEqual(state.crowd, before);
+  assert.equal(state.crowd.figures.length, 0);
+  assert.equal(state.physics.crowd, state.crowd.figures);
+});
