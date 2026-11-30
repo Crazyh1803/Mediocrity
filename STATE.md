@@ -13,3 +13,4 @@
 ## Watch out for
 
 ## Recent runs
+- #158 Plan: # Game Design Document & Technical Specification: *MEDIOCRIT: claude_code, failed
