@@ -14,7 +14,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6).
 
 ## Written, not yet verified
-- Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends, `leaving` despawns past the margin. `update()` also runs commute waves (4-7 `leaving` figures every 12-18 s, from the centre toward one end, staggered 0.2-0.5 s). Tests: `node tests/crowd.test.js`.
+- Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends, `leaving` despawns past the margin. `update()` also runs commute waves (4-7 `leaving` figures every 12-18 s, from the centre toward one end, staggered 0.2-0.5 s). Tests (`node tests/crowd.test.js`, never run) cover the model, wave size/interval/exit end, mass `1.0` and the centre-of-gravity shift in `Physics.step`.
 - Crowd weight in physics: `Physics.step(world, dt, crowd)` and `computeTorque(world, crowd)` take an optional `Mediocrity.Crowd` crowd (total mass at its centre of mass); `computeTorque` also returns `totalMass` and `centerOfGravity`. The caller runs `Crowd.update`.
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
 - Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving` swing legs and arms by distance walked and fade out past a beam end; `standing`/`sliding` hold a still pose. Not yet seen in a browser.
@@ -37,6 +37,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #178 Plan 171, step 7: Crowd and physics tests: claude_code, done; tests/crowd.test.js
 - #177 Plan 171, step 6: Draw silhouettes: claude_code, done; js/renderer.js
 - #176 Plan 171, step 5: Wire crowd into game loop: claude_code, done; js/main.js, tests/main.test.js
 - #175 Plan 171, step 4: Crowd mass in physics: claude_code, done; js/physics.js, tests/physics.test.js
@@ -44,4 +45,3 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - #173 Plan 171, step 2: Silhouette entity and state machine: claude_code, done; index.html, js/config.js, js/crowd.js +1 more
 - #172 Plan 171, step 1: Crowd config constants: claude_code, done; js/config.js
 - #171 Plan: Integrate the 1. The Living Crowd: Tiny silhouetted figures: claude_code, done
-- #170 Plan 159, step 10: Independent review: codex, done

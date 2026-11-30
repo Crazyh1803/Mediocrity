@@ -13,14 +13,14 @@ const ROOT = path.resolve(__dirname, '..');
 
 function loadGame() {
   const context = vm.createContext({});
-  for (const file of ['js/config.js', 'js/crowd.js']) {
+  for (const file of ['js/config.js', 'js/physics.js', 'js/crowd.js']) {
     const filename = path.join(ROOT, file);
     vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename });
   }
   return context.Mediocrity;
 }
 
-const { Config, Crowd } = loadGame();
+const { Config, Physics, Crowd } = loadGame();
 const { WALKING, STANDING, LEAVING } = Crowd.STATES;
 const SETTINGS = Config.CROWD;
 
@@ -249,4 +249,132 @@ test('total mass and centre of mass', () => {
   crowd.figures[0].state = 'sliding';
   near(Crowd.getTotalMass(crowd), 2 * SETTINGS.SILHOUETTE_MASS);
   near(Crowd.getCenterOfMass(crowd), 0.55);
+});
+
+// -----------------------------------------------------------------------------
+// Specified values (literals, so a config change cannot pass unnoticed)
+// -----------------------------------------------------------------------------
+test('each silhouette has a mass of exactly 1.0', () => {
+  assert.equal(SETTINGS.SILHOUETTE_MASS, 1.0);
+  const crowd = Crowd.createCrowd({ rng: seeded(5) });
+  const arrivals = runWaves(crowd, 60);
+  assert.ok(arrivals.length > 0);
+  assert.ok(arrivals.every((f) => f.mass === 1.0));
+  assert.equal(Crowd.spawn(steadyCrowd()).mass, 1.0);
+});
+
+test('seeded waves have 4-7 figures and arrive 12-18 s apart', () => {
+  const sizes = new Set();
+  for (const seed of [1, 2, 3]) {
+    const waves = groupWaves(runWaves(Crowd.createCrowd({ rng: seeded(seed) }), 600));
+    waves.pop(); // may be cut short
+
+    let previous = 0; // the first interval is measured from the start
+    for (const wave of waves) {
+      sizes.add(wave.length);
+      const interval = wave[0].time - previous;
+      assert.ok(interval >= 12 - STEP && interval <= 18 + STEP, 'seed ' + seed + ' interval ' + interval);
+      previous = wave[0].time;
+    }
+  }
+  assert.deepEqual([...sizes].sort(), [4, 5, 6, 7]);
+});
+
+test('the lowest and highest rng values give the limits of both ranges', () => {
+  for (const [value, size, interval] of [[0, 4, 12], [0.999999, 7, 18]]) {
+    const crowd = Crowd.createCrowd({ rng: () => value });
+    assert.ok(Math.abs(crowd.timeToNextWave - interval) < 1e-4);
+    Crowd.update(crowd, crowd.timeToNextWave);
+    assert.equal(crowd.figures.length + crowd.pending.length, size);
+    assert.ok(Math.abs(crowd.timeToNextWave - interval) < 1e-4);
+  }
+});
+
+test('every member of a wave walks to the same end and is removed there', () => {
+  const ends = new Set();
+  for (let seed = 1; seed <= 12; seed++) {
+    const crowd = Crowd.createCrowd({ rng: seeded(seed) });
+    // Step until the whole first wave is on the beam
+    for (let i = 0; crowd.figures.length === 0 || crowd.pending.length > 0; i++) {
+      assert.ok(i * STEP < 22, 'no complete wave');
+      Crowd.update(crowd, STEP);
+    }
+    const wave = Array.from(crowd.figures);
+    const end = wave[0].direction;
+    ends.add(end);
+    assert.ok(wave.length >= 4 && wave.length <= 7);
+
+    const lastX = new Map(wave.map((f) => [f, f.x]));
+    for (let i = 0; wave.some((f) => crowd.figures.includes(f)); i++) {
+      assert.ok(i * STEP < 20, 'wave never left');
+      Crowd.update(crowd, STEP);
+      for (const figure of wave) {
+        if (crowd.figures.includes(figure)) {
+          assert.equal(figure.direction, end);
+          assert.ok(figure.x * end > lastX.get(figure) * end, 'moved away from the shared end');
+          lastX.set(figure, figure.x);
+        }
+      }
+    }
+
+    // Last seen within one step of the removal line, beyond the shared end
+    const limit = Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN;
+    const stride = SETTINGS.CASUAL_WALK_SPEED * (1 + SETTINGS.SPEED_JITTER) * STEP;
+    for (const x of lastX.values()) {
+      assert.ok(x * end <= limit && x * end > limit - stride - 1e-9, 'removed at ' + x);
+    }
+  }
+  assert.deepEqual(ends, new Set([-1, 1]));
+});
+
+// -----------------------------------------------------------------------------
+// Crowd weight in the physics step
+// -----------------------------------------------------------------------------
+test('a silhouette shifts the centre of gravity and tilts the beam in the physics step', () => {
+  for (const side of [-1, 1]) {
+    const world = Physics.createWorld(Config);
+    const control = Physics.createWorld(Config);
+    const crowd = steadyCrowd();
+    Physics.placeObject(world, 'medium', -0.2 * side);
+    Physics.placeObject(control, 'medium', -0.2 * side);
+    Crowd.spawn(crowd, { x: 0.9 * side, state: STANDING });
+
+    near(Physics.computeTorque(world).centerOfGravity, -0.2 * side);
+    near(Physics.computeTorque(world, crowd).centerOfGravity, (-0.7 + 0.9) * side / 4.5);
+
+    Physics.step(world, STEP, crowd);
+    Physics.step(control, STEP);
+    near(world.crowdTorque, 0.9 * side);
+    near(world.externalTorque, 0.2 * side);
+    // The silhouette outweighs the item, so the beam tips the other way
+    assert.ok(world.theta * side > 0);
+    assert.ok(control.theta * side < 0);
+  }
+});
+
+test('a commute wave carries the centre of gravity toward its end', () => {
+  const crowd = Crowd.createCrowd({ rng: seeded(11) });
+  const world = Physics.createWorld(Config);
+  const tick = () => {
+    Crowd.update(crowd, STEP);
+    Physics.step(world, STEP, crowd);
+  };
+
+  // New arrivals enter at the centre, so measure once the whole wave is on the beam
+  for (let i = 0; crowd.figures.length === 0 || crowd.pending.length > 0; i++) {
+    assert.ok(i * STEP < 22, 'no complete wave');
+    tick();
+  }
+  const end = crowd.figures[0].direction;
+  const before = Physics.computeTorque(world, crowd).centerOfGravity;
+  assert.ok(before * end > 0);
+
+  for (let i = 0; i < Math.round(1 / STEP); i++) {
+    tick();
+  }
+  const after = Physics.computeTorque(world, crowd).centerOfGravity;
+  assert.ok(after * end > before * end, 'centre of gravity kept moving toward the end');
+  assert.ok(world.crowdTorque * end > 0);
+  assert.ok(world.theta * end > 0, 'beam tips toward the wave');
+  assert.equal(world.mode, 'active');
 });
