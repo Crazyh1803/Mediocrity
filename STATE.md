@@ -12,6 +12,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
 - Desktop & touch drop controls (`js/input.js`): horizontal mouse hover ghost preview + alignment guide, Left-Click drop, mouse wheel & `1`/`2`/`3` weight-tier switching, mobile touch-and-drag with lift-to-drop isolated from HUD dock taps, and `240 ms` drop debouncing.
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6).
+- Crowd tuning constants are in `Config.CROWD` (`js/config.js`); nothing reads them yet (Milestone 2).
 
 ## Written, not yet verified
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble, drift tags and status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button stub (`state.muted`, `HUD.onMuteChange`, optional `Mediocrity.Audio.setMuted`).
@@ -31,6 +32,7 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #172 Plan 171, step 1: Crowd config constants: claude_code, done; js/config.js
 - #171 Plan: Integrate the 1. The Living Crowd: Tiny silhouetted figures: claude_code, done
 - #170 Plan 159, step 10: Independent review: codex, done
 - #169 Plan 159, step 9: Physics unit tests and file:// checks (milestone 1): claude_code, done; js/physics.js, tests/physics.test.js
@@ -38,4 +40,3 @@ Milestone 1 scaffold, seesaw physics, hand-drawn Canvas renderer, desktop/touch 
 - #167 Plan 159, step 7: Desktop and touch drop controls: gemini, done; index.html, js/config.js, js/input.js +1 more
 - #166 Plan 159, step 6: Beam, fulcrum, and placeholder object renderer: gemini, done; index.html, js/renderer.js
 - #164 Plan 159, step 5: Seesaw torque physics and soft reset: gemini, done; index.html, js/config.js, js/main.js +1 more
-- #163 Plan 159, step 4: HTML5 canvas scaffold and game loop: gemini, done; index.html, js/config.js, js/main.js +1 more

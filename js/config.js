@@ -44,6 +44,7 @@
   var GOLDEN_MEAN_DEG = 4.5;
   var TIPPING_POINT_DEG = 18.0;
   var MAX_TILT_DEG = 22.0;
+  var CROWD_MASS = 1.0;
 
   var PHYSICS = {
     BEAM_MIN_X: -1.0,
@@ -74,7 +75,23 @@
     SLIDE_INITIAL_SPEED: 0.22,
     SLIDE_FADE_DURATION: 0.45,
     OBJECT_LIFESPAN: 25.0,
-    CROWD_MASS: 1.0
+    CROWD_MASS: CROWD_MASS
+  };
+
+  // Crowd silhouettes: positions in normalized beam units, speeds in units per second
+  var CROWD = {
+    // Commute waves: interval and size are picked at random per wave
+    WAVE_INTERVAL_MIN_SEC: 12.0,
+    WAVE_INTERVAL_MAX_SEC: 18.0,
+    WAVE_SIZE_MIN: 4,
+    WAVE_SIZE_MAX: 7,
+
+    CASUAL_WALK_SPEED: 0.09,
+    BRISK_WALK_SPEED: 0.18, // Reserved for later milestones
+
+    SILHOUETTE_MASS: CROWD_MASS,
+    SPAWN_X: 0.0, // Beam centre
+    DESPAWN_MARGIN: 0.08 // Distance past either beam end before removal
   };
 
   var WEIGHT_TIERS = {
@@ -168,6 +185,7 @@
     LOOP: LOOP,
     CANVAS: CANVAS,
     PHYSICS: PHYSICS,
+    CROWD: CROWD,
     WEIGHT_TIERS: WEIGHT_TIERS,
     WEIGHT_TIER_ORDER: WEIGHT_TIER_ORDER,
     ZONES: ZONES,
