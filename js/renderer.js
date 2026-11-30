@@ -1,0 +1,1651 @@
+(function (root) {
+  'use strict';
+
+  var Mediocrity = root.Mediocrity = root.Mediocrity || {};
+  var Config = Mediocrity.Config || {};
+
+  var DEG_TO_RAD = Config.DEG_TO_RAD || (Math.PI / 180);
+  var DEFAULT_GOLDEN_RAD = 4.5 * DEG_TO_RAD;
+  var DEFAULT_TIPPING_RAD = 18.0 * DEG_TO_RAD;
+
+  var DEFAULT_PALETTE = {
+    terracotta: '#C87A5A',
+    oatmeal: '#E6DEC8',
+    sage: '#8E9B82',
+    charcoal: '#2B2825',
+    amber: '#F4C97A',
+    ink: '#1E1B18',
+    walnutMid: '#3D322B',
+    walnutGrain: '#594638',
+    slate: '#474A48',
+    creamLight: '#F3EDE0',
+    shadow: 'rgba(43, 40, 37, 0.24)',
+    amberGlow: 'rgba(244, 201, 122, 0.55)',
+    mist: 'rgba(230, 222, 200, 0.85)'
+  };
+
+  // Internal visual smoothing state (non-authoritative; never mutates physics)
+  var visualState = {
+    initialized: false,
+    lastElapsed: -1,
+    goldenGlow: 1.0,
+    mistIntensity: 0.0,
+    stippleTile: null,
+    stipplePattern: null,
+    dustPoints: null
+  };
+
+  // ---------------------------------------------------------------------------
+  // Deterministic Helpers
+  // ---------------------------------------------------------------------------
+  function clamp(value, minVal, maxVal) {
+    if (value < minVal) {
+      return minVal;
+    }
+    if (value > maxVal) {
+      return maxVal;
+    }
+    return value;
+  }
+
+  function smoothstep(t) {
+    var x = clamp(t, 0, 1);
+    return x * x * (3 - 2 * x);
+  }
+
+  function createPrng(seed) {
+    var s = seed >>> 0;
+    return function next() {
+      s = (1664525 * s + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function hashUnit(seed) {
+    var x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+  }
+
+  function getPalette(cfg) {
+    return (cfg && cfg.PALETTE) ? cfg.PALETTE : (Config.PALETTE || DEFAULT_PALETTE);
+  }
+
+  function getGoldenMeanRad(cfg, physics) {
+    if (physics && physics.params && typeof physics.params.GOLDEN_MEAN_RAD === 'number') {
+      return physics.params.GOLDEN_MEAN_RAD;
+    }
+    if (cfg && cfg.PHYSICS && typeof cfg.PHYSICS.GOLDEN_MEAN_RAD === 'number') {
+      return cfg.PHYSICS.GOLDEN_MEAN_RAD;
+    }
+    if (Config.PHYSICS && typeof Config.PHYSICS.GOLDEN_MEAN_RAD === 'number') {
+      return Config.PHYSICS.GOLDEN_MEAN_RAD;
+    }
+    return DEFAULT_GOLDEN_RAD;
+  }
+
+  function getTippingPointRad(cfg, physics) {
+    if (physics && physics.params && typeof physics.params.TIPPING_POINT_RAD === 'number') {
+      return physics.params.TIPPING_POINT_RAD;
+    }
+    if (cfg && cfg.PHYSICS && typeof cfg.PHYSICS.TIPPING_POINT_RAD === 'number') {
+      return cfg.PHYSICS.TIPPING_POINT_RAD;
+    }
+    if (Config.PHYSICS && typeof Config.PHYSICS.TIPPING_POINT_RAD === 'number') {
+      return Config.PHYSICS.TIPPING_POINT_RAD;
+    }
+    return DEFAULT_TIPPING_RAD;
+  }
+
+  function ensureDustPoints() {
+    if (visualState.dustPoints) {
+      return visualState.dustPoints;
+    }
+    var rand = createPrng(159166);
+    var points = [];
+    for (var i = 0; i < 48; i++) {
+      points.push({
+        nx: rand(),
+        ny: rand(),
+        r: 0.55 + rand() * 1.15,
+        alpha: 0.14 + rand() * 0.24,
+        phase: rand() * Math.PI * 2
+      });
+    }
+    visualState.dustPoints = points;
+    return points;
+  }
+
+  function ensureStipplePattern(ctx) {
+    if (visualState.stipplePattern) {
+      return visualState.stipplePattern;
+    }
+    if (typeof document === 'undefined' || !document.createElement) {
+      return null;
+    }
+    if (!visualState.stippleTile) {
+      var size = 128;
+      var tile = document.createElement('canvas');
+      tile.width = size;
+      tile.height = size;
+      var tctx = tile.getContext && tile.getContext('2d');
+      if (!tctx) {
+        return null;
+      }
+      var rand = createPrng(842166);
+      for (var i = 0; i < 950; i++) {
+        var x = rand() * size;
+        var y = rand() * size;
+        var alpha = 0.04 + rand() * 0.11;
+        tctx.fillStyle = 'rgba(30, 27, 24, ' + alpha.toFixed(3) + ')';
+        tctx.fillRect(x, y, 1, 1);
+      }
+      visualState.stippleTile = tile;
+    }
+    if (ctx && typeof ctx.createPattern === 'function') {
+      try {
+        visualState.stipplePattern = ctx.createPattern(visualState.stippleTile, 'repeat');
+      } catch (err) {
+        return null;
+      }
+    }
+    return visualState.stipplePattern;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Coordinate & State Helpers
+  // ---------------------------------------------------------------------------
+  function getBeamTopSurfaceOffset(layout) {
+    // Matches the center of the 2.5D top plank surface so items sit solidly on the deck
+    return layout.beamThickness * 0.43;
+  }
+
+  function getObjectScreenPosition(obj, layout, thetaRad) {
+    var theta = typeof thetaRad === 'number' ? thetaRad : 0;
+    var surfaceOffset = getBeamTopSurfaceOffset(layout);
+    var worldX = (typeof obj.worldX === 'number') ? obj.worldX : (obj.x || 0) * Math.cos(theta);
+    var worldY = (typeof obj.y === 'number') ? obj.y : -(obj.x || 0) * Math.sin(theta);
+
+    return {
+      x: layout.fulcrumX + worldX * layout.beamHalfLength + Math.sin(theta) * surfaceOffset,
+      y: layout.fulcrumY - worldY * layout.beamHalfLength - Math.cos(theta) * surfaceOffset
+    };
+  }
+
+  function isGoldenMeanActive(state, cfg) {
+    var physics = state && state.physics ? state.physics : null;
+    var theta = physics && typeof physics.theta === 'number' ? physics.theta : 0;
+    var goldenRad = getGoldenMeanRad(cfg, physics);
+    if (physics && physics.mode === 'soft_reset') {
+      return false;
+    }
+    return Math.abs(theta) <= goldenRad + 1e-9;
+  }
+
+  function getTierRadiusPx(tierId, obj, layout) {
+    var tiers = Config.WEIGHT_TIERS || {};
+    var tierCfg = tiers[tierId];
+    var radiusNorm = (obj && typeof obj.radiusNorm === 'number')
+      ? obj.radiusNorm
+      : (tierCfg ? tierCfg.radiusNorm : 0.062);
+
+    var rawPx = radiusNorm * layout.beamHalfLength;
+    var minByTier = tierId === 'heavy' ? 24 : (tierId === 'medium' ? 18 : 13);
+    var maxByTier = tierId === 'heavy' ? 46 : (tierId === 'medium' ? 34 : 24);
+    return clamp(rawPx, minByTier, maxByTier);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 1: Backdrop + Analog Grain & Vinyl Dust
+  // ---------------------------------------------------------------------------
+  function drawBackdrop(ctx, layout, elapsed, assets, palette) {
+    var w = layout.width;
+    var h = layout.height;
+    var backdrop = assets && typeof assets.getBackdrop === 'function' ? assets.getBackdrop() : null;
+
+    if (backdrop) {
+      ctx.drawImage(backdrop, 0, 0, w, h);
+    } else {
+      var grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0.0, palette.terracotta);
+      grad.addColorStop(0.52, palette.oatmeal);
+      grad.addColorStop(1.0, palette.sage);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Subtle matte analog grain overlay
+    var grainPattern = assets && typeof assets.getPattern === 'function'
+      ? assets.getPattern(ctx, 'grainOverlay', 'repeat')
+      : null;
+
+    if (grainPattern) {
+      ctx.save();
+      ctx.globalAlpha = 0.34;
+      ctx.fillStyle = grainPattern;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    // Sparse faint album-cover vinyl dust flecks
+    var dust = ensureDustPoints();
+    ctx.save();
+    for (var i = 0; i < dust.length; i++) {
+      var d = dust[i];
+      var shimmer = 0.82 + 0.18 * Math.sin(elapsed * 0.7 + d.phase);
+      ctx.fillStyle = 'rgba(243, 237, 224, ' + (d.alpha * shimmer).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(d.nx * w, d.ny * h, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Very soft warm edge vignette to frame the illustration
+    ctx.save();
+    var maxR = Math.hypot(w * 0.5, h * 0.5);
+    var vig = ctx.createRadialGradient(w * 0.5, h * 0.48, maxR * 0.48, w * 0.5, h * 0.48, maxR * 1.05);
+    vig.addColorStop(0, 'rgba(43, 40, 37, 0)');
+    vig.addColorStop(1, 'rgba(43, 40, 37, 0.10)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 2: Soft Grainy Ground Shadow (Tilt-Responsive)
+  // ---------------------------------------------------------------------------
+  function drawGroundShadow(ctx, layout, theta, tippingRad) {
+    var tiltNorm = clamp(theta / (tippingRad || DEFAULT_TIPPING_RAD), -1, 1);
+    var shadowCenterX = layout.fulcrumX + tiltNorm * layout.beamHalfLength * 0.08;
+    var groundY = layout.groundY + 2;
+    var rx = layout.beamHalfLength * 0.90;
+    var ry = Math.max(11, layout.beamThickness * 0.78);
+
+    ctx.save();
+
+    // Wide diffused beam cast shadow
+    ctx.save();
+    ctx.translate(shadowCenterX, groundY);
+    ctx.scale(1, ry / rx);
+    var grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx);
+    grad.addColorStop(0.0, 'rgba(43, 40, 37, 0.28)');
+    grad.addColorStop(0.45, 'rgba(43, 40, 37, 0.16)');
+    grad.addColorStop(0.82, 'rgba(43, 40, 37, 0.05)');
+    grad.addColorStop(1.0, 'rgba(43, 40, 37, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle charcoal stipple texture inside the shadow footprint (matches Base Image.jpg)
+    var stipple = ensureStipplePattern(ctx);
+    if (stipple) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(shadowCenterX, groundY, rx * 0.88, ry * 0.82, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = stipple;
+      ctx.fillRect(shadowCenterX - rx, groundY - ry, rx * 2, ry * 2);
+      ctx.restore();
+    }
+
+    // Subtle tilt-side darkening when one end dips closer to the ground
+    if (Math.abs(tiltNorm) > 0.05) {
+      var lowX = layout.fulcrumX + (tiltNorm > 0 ? 1 : -1) * layout.beamHalfLength * 0.56;
+      var lowRx = layout.beamHalfLength * 0.36;
+      var lowRy = ry * 0.62;
+      ctx.save();
+      ctx.translate(lowX, groundY);
+      ctx.scale(1, lowRy / lowRx);
+      var dipGrad = ctx.createRadialGradient(0, 0, lowRx * 0.1, 0, 0, lowRx);
+      dipGrad.addColorStop(0, 'rgba(43, 40, 37, ' + (0.14 * Math.abs(tiltNorm)).toFixed(3) + ')');
+      dipGrad.addColorStop(1, 'rgba(43, 40, 37, 0)');
+      ctx.fillStyle = dipGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, lowRx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Tight dark ambient occlusion directly under the fulcrum base
+    var baseRx = layout.fulcrumWidth * 0.56;
+    var baseRy = Math.max(4, layout.beamThickness * 0.24);
+    ctx.fillStyle = 'rgba(30, 27, 24, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(layout.fulcrumX, groundY - 1, baseRx, baseRy, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 3: Procedural Wood Stroke Helper & Rounded Dark Wooden Fulcrum
+  // ---------------------------------------------------------------------------
+  function drawProceduralWoodLines(ctx, x, y, w, h, seed, lineCount, vertical) {
+    var rand = createPrng(seed);
+    ctx.save();
+    for (var i = 0; i < lineCount; i++) {
+      var t = (i + 0.5) / lineCount;
+      var isWarm = rand() > 0.48;
+      ctx.strokeStyle = isWarm
+        ? 'rgba(182, 134, 96, ' + (0.08 + rand() * 0.10).toFixed(3) + ')'
+        : 'rgba(20, 17, 14, ' + (0.16 + rand() * 0.20).toFixed(3) + ')';
+      ctx.lineWidth = 0.8 + rand() * 1.3;
+      ctx.beginPath();
+      if (!vertical) {
+        var baseY = y + t * h;
+        var amp = 1.0 + rand() * 2.2;
+        var freq = 0.008 + rand() * 0.014;
+        var phase = rand() * Math.PI * 2;
+        var steps = 14;
+        for (var s = 0; s <= steps; s++) {
+          var px = x + (s / steps) * w;
+          var py = baseY + Math.sin(px * freq + phase) * amp;
+          if (s === 0) {
+            ctx.moveTo(px, py);
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+      } else {
+        var baseX = x + t * w;
+        var vamp = 1.2 + rand() * 2.6;
+        var vfreq = 0.03 + rand() * 0.03;
+        var vphase = rand() * Math.PI * 2;
+        var vsteps = 10;
+        for (var vs = 0; vs <= vsteps; vs++) {
+          var vpy = y + (vs / vsteps) * h;
+          var vpx = baseX + Math.sin(vpy * vfreq + vphase) * vamp;
+          if (vs === 0) {
+            ctx.moveTo(vpx, vpy);
+          } else {
+            ctx.lineTo(vpx, vpy);
+          }
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function traceFulcrumPath(ctx, layout) {
+    var fw = layout.fulcrumWidth;
+    var halfW = fw * 0.5;
+    var cx = layout.fulcrumX;
+    // Tuck crown gently behind beam center so the beam never separates at max tilt
+    var topY = layout.fulcrumY + layout.beamThickness * 0.06;
+    var bottomY = layout.groundY;
+    var h = bottomY - topY;
+    var cornerR = Math.min(8, fw * 0.10);
+
+    ctx.beginPath();
+    ctx.moveTo(cx - halfW + cornerR, bottomY);
+    ctx.quadraticCurveTo(cx - halfW, bottomY, cx - halfW, bottomY - cornerR);
+    ctx.bezierCurveTo(
+      cx - halfW, topY + h * 0.28,
+      cx - halfW * 0.62, topY,
+      cx, topY
+    );
+    ctx.bezierCurveTo(
+      cx + halfW * 0.62, topY,
+      cx + halfW, topY + h * 0.28,
+      cx + halfW, bottomY - cornerR
+    );
+    ctx.quadraticCurveTo(cx + halfW, bottomY, cx + halfW - cornerR, bottomY);
+    ctx.closePath();
+  }
+
+  function drawFulcrum(ctx, layout, assets, palette) {
+    var woodImg = assets && typeof assets.getWoodGrain === 'function' ? assets.getWoodGrain() : null;
+    var fw = layout.fulcrumWidth;
+    var cx = layout.fulcrumX;
+    var topY = layout.fulcrumY + layout.beamThickness * 0.06;
+    var bottomY = layout.groundY;
+    var h = bottomY - topY;
+    var fx = cx - fw * 0.5;
+
+    ctx.save();
+    traceFulcrumPath(ctx, layout);
+
+    // Warm dark walnut base fill
+    ctx.fillStyle = '#382E28';
+    ctx.fill();
+
+    // Clipped wood grain + carved volumetric shading
+    ctx.save();
+    ctx.clip();
+
+    if (woodImg) {
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(woodImg, fx - fw * 0.3, topY - h * 0.1, fw * 1.6, h * 1.25);
+      ctx.globalAlpha = 1;
+    } else {
+      drawProceduralWoodLines(ctx, fx, topY, fw, h, 314159, 16, true);
+    }
+
+    // Subtle left-to-right dome shading matching Base Image.jpg
+    var domeGrad = ctx.createLinearGradient(fx, topY, fx + fw, topY + h * 0.35);
+    domeGrad.addColorStop(0.0, 'rgba(230, 222, 200, 0.13)');
+    domeGrad.addColorStop(0.32, 'rgba(230, 222, 200, 0.02)');
+    domeGrad.addColorStop(0.74, 'rgba(30, 27, 24, 0.18)');
+    domeGrad.addColorStop(1.0, 'rgba(20, 17, 15, 0.38)');
+    ctx.fillStyle = domeGrad;
+    ctx.fillRect(fx, topY, fw, h);
+
+    // Subtle cast shadow under the beam across the fulcrum crown
+    var crownShadow = ctx.createLinearGradient(0, topY, 0, topY + h * 0.42);
+    crownShadow.addColorStop(0.0, 'rgba(20, 17, 14, 0.52)');
+    crownShadow.addColorStop(0.55, 'rgba(20, 17, 14, 0.16)');
+    crownShadow.addColorStop(1.0, 'rgba(20, 17, 14, 0)');
+    ctx.fillStyle = crownShadow;
+    ctx.fillRect(fx, topY, fw, h * 0.45);
+
+    // Faint grainy charcoal stipple on the shaded right side of the fulcrum
+    var stipple = ensureStipplePattern(ctx);
+    if (stipple) {
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = stipple;
+      ctx.fillRect(cx - fw * 0.05, topY, fw * 0.55, h);
+    }
+    ctx.restore();
+
+    // Crisp hand-drawn dark ink outline
+    traceFulcrumPath(ctx, layout);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = clamp(2.2 * layout.scale, 1.8, 3.0);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 4: Thick 2.5D Wooden Balance Beam
+  // ---------------------------------------------------------------------------
+  function traceBeamSilhouette(ctx, hl, topBackY, topFrontY, bottomY, bevelInset, cornerR) {
+    ctx.beginPath();
+    ctx.moveTo(-hl + bevelInset, topBackY);
+    ctx.lineTo(hl - bevelInset, topBackY);
+    ctx.lineTo(hl, topFrontY);
+    ctx.lineTo(hl, bottomY - cornerR);
+    ctx.quadraticCurveTo(hl, bottomY, hl - cornerR, bottomY);
+    ctx.lineTo(-hl + cornerR, bottomY);
+    ctx.quadraticCurveTo(-hl, bottomY, -hl, bottomY - cornerR);
+    ctx.lineTo(-hl, topFrontY);
+    ctx.closePath();
+  }
+
+  function drawBalanceBeam(ctx, layout, theta, assets, palette) {
+    var woodImg = assets && typeof assets.getWoodGrain === 'function' ? assets.getWoodGrain() : null;
+    var hl = layout.beamHalfLength;
+    var bw = layout.beamLength;
+    var bh = layout.beamThickness;
+
+    // 2.5D tabletop perspective matching Base Image.jpg
+    var topBackY = -bh * 0.72;
+    var topFrontY = -bh * 0.14;
+    var bottomY = bh * 0.52;
+    var totalH = bottomY - topBackY;
+    var bevelInset = Math.min(18, bh * 0.58);
+    var cornerR = Math.min(5, bh * 0.22);
+    var inkWidth = clamp(2.25 * layout.scale, 1.8, 3.0);
+
+    ctx.save();
+    ctx.translate(layout.fulcrumX, layout.fulcrumY);
+    ctx.rotate(theta);
+
+    // Base fill & clipped walnut texture
+    traceBeamSilhouette(ctx, hl, topBackY, topFrontY, bottomY, bevelInset, cornerR);
+    ctx.fillStyle = '#3C322B';
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+
+    if (woodImg) {
+      // Sample a horizontal band from wood_grain.png so grain fibers stay crisp along the plank
+      var imgW = woodImg.width || 512;
+      var imgH = woodImg.height || 512;
+      var srcH = Math.min(imgH, Math.max(88, Math.round(imgW * (totalH / bw) * 2.1)));
+      var srcY = Math.round((imgH - srcH) * 0.48);
+      ctx.drawImage(woodImg, 0, srcY, imgW, srcH, -hl, topBackY, bw, totalH);
+    } else {
+      drawProceduralWoodLines(ctx, -hl, topBackY, bw, totalH, 271828, 22, false);
+    }
+
+    // Top deck lighter warm studio-light wash
+    var topGrad = ctx.createLinearGradient(0, topBackY, 0, topFrontY);
+    topGrad.addColorStop(0.0, 'rgba(230, 222, 200, 0.24)');
+    topGrad.addColorStop(0.55, 'rgba(230, 222, 200, 0.15)');
+    topGrad.addColorStop(1.0, 'rgba(244, 201, 122, 0.09)');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(-hl, topBackY, bw, topFrontY - topBackY);
+
+    // Front thickness deeper oiled-walnut shading
+    var frontGrad = ctx.createLinearGradient(0, topFrontY, 0, bottomY);
+    frontGrad.addColorStop(0.0, 'rgba(28, 23, 19, 0.20)');
+    frontGrad.addColorStop(0.45, 'rgba(24, 20, 17, 0.30)');
+    frontGrad.addColorStop(1.0, 'rgba(18, 15, 13, 0.44)');
+    ctx.fillStyle = frontGrad;
+    ctx.fillRect(-hl, topFrontY, bw, bottomY - topFrontY);
+
+    // Subtle hand-drawn wood grain accent strokes to reinforce analog illustration feel
+    drawProceduralWoodLines(ctx, -hl, topFrontY, bw, bottomY - topFrontY, 161803, 7, false);
+
+    // Warm bevel highlight along the front-top edge
+    ctx.strokeStyle = 'rgba(230, 222, 200, 0.26)';
+    ctx.lineWidth = Math.max(1, 1.2 * layout.scale);
+    ctx.beginPath();
+    ctx.moveTo(-hl + 1, topFrontY + 1);
+    ctx.lineTo(hl - 1, topFrontY + 1);
+    ctx.stroke();
+
+    // Subtle center-balance walnut notch tick on the front face
+    ctx.strokeStyle = 'rgba(244, 201, 122, 0.28)';
+    ctx.lineWidth = Math.max(1.2, 1.5 * layout.scale);
+    ctx.beginPath();
+    ctx.moveTo(0, topFrontY + 2);
+    ctx.lineTo(0, bottomY - 2);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Hand-drawn ink divider line between top deck and front edge
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = clamp(1.7 * layout.scale, 1.3, 2.3);
+    ctx.beginPath();
+    ctx.moveTo(-hl, topFrontY);
+    ctx.lineTo(hl, topFrontY);
+    ctx.stroke();
+
+    // Outer dark ink outline around the full wooden plank
+    traceBeamSilhouette(ctx, hl, topBackY, topFrontY, bottomY, bevelInset, cornerR);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkWidth;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 5: Soft-Reset Mist Veil (Calming Oatmeal Dissolve at Low Tip)
+  // ---------------------------------------------------------------------------
+  function drawSoftResetMist(ctx, layout, physics, elapsed) {
+    if (!physics || visualState.mistIntensity <= 0.01) {
+      return;
+    }
+
+    var dir = (physics.softReset && physics.softReset.direction)
+      ? physics.softReset.direction
+      : (physics.lastSoftResetSide || (physics.theta >= 0 ? 1 : -1));
+    var tipPos = getObjectScreenPosition(
+      { worldX: dir * Math.cos(physics.theta), y: -dir * Math.sin(physics.theta) },
+      layout,
+      physics.theta
+    );
+
+    ctx.save();
+    var baseAlpha = visualState.mistIntensity;
+
+    // Three overlapping warm oatmeal mist billows near the low tip
+    for (var i = 0; i < 3; i++) {
+      var drift = Math.sin(elapsed * (0.9 + i * 0.3) + i * 2.1) * 14 * layout.scale;
+      var mx = tipPos.x + dir * (24 + i * 38) * layout.scale + drift;
+      var my = tipPos.y + (18 + i * 22) * layout.scale;
+      var mr = (64 + i * 28) * layout.scale;
+
+      var mGrad = ctx.createRadialGradient(mx, my, mr * 0.12, mx, my, mr);
+      mGrad.addColorStop(0.0, 'rgba(230, 222, 200, ' + (0.42 * baseAlpha).toFixed(3) + ')');
+      mGrad.addColorStop(0.55, 'rgba(230, 222, 200, ' + (0.18 * baseAlpha).toFixed(3) + ')');
+      mGrad.addColorStop(1.0, 'rgba(230, 222, 200, 0)');
+      ctx.fillStyle = mGrad;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 6: Hand-Drawn Everyday Desk Item Shapes (3 Weight Tiers)
+  // Origin (0, 0) is bottom-center resting on the wooden beam surface.
+  // ---------------------------------------------------------------------------
+  function drawItemContactShadow(ctx, halfWidth, height, alpha) {
+    if (alpha <= 0.01) {
+      return;
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(30, 27, 24, ' + alpha.toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.ellipse(0, 0.5, halfWidth, height, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawStickyNoteAndPaperclip(ctx, r, inkW, palette, shadowAlpha) {
+    // Light tier: curled warm sunlit sticky note + metallic charcoal-slate paperclip
+    var w = r * 2.15;
+    var h = r * 2.02;
+    var halfW = w * 0.5;
+    var curl = r * 0.42;
+
+    drawItemContactShadow(ctx, halfW * 0.92, Math.max(2.2, r * 0.14), shadowAlpha * 0.26);
+
+    ctx.save();
+    // Tiny organic tilt so the sticky note feels hand-placed while rotating with beam
+    ctx.rotate(-0.045);
+
+    // Subtle shadow underneath the curled lower-right corner
+    ctx.fillStyle = 'rgba(43, 40, 37, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(halfW - curl * 1.1, 0);
+    ctx.lineTo(halfW + 1.5, 0);
+    ctx.lineTo(halfW, -curl * 0.65);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main sticky note paper body with gentle right-bottom curl
+    var noteGrad = ctx.createLinearGradient(-halfW, -h, halfW, 0);
+    noteGrad.addColorStop(0.0, '#F8DEA0');
+    noteGrad.addColorStop(0.55, palette.amber);
+    noteGrad.addColorStop(1.0, '#E0B262');
+
+    ctx.beginPath();
+    ctx.moveTo(-halfW, -h);
+    ctx.lineTo(halfW, -h);
+    ctx.lineTo(halfW, -curl * 0.85);
+    ctx.quadraticCurveTo(halfW - curl * 0.22, -curl * 0.12, halfW - curl, 0);
+    ctx.lineTo(-halfW, 0);
+    ctx.closePath();
+    ctx.fillStyle = noteGrad;
+    ctx.fill();
+
+    // Top adhesive strip subtle tint
+    ctx.fillStyle = 'rgba(200, 122, 90, 0.14)';
+    ctx.fillRect(-halfW + 1, -h + 1, w - 2, h * 0.18);
+
+    // Handwritten doodle lines on the sticky note
+    ctx.strokeStyle = 'rgba(43, 40, 37, 0.36)';
+    ctx.lineWidth = Math.max(1, inkW * 0.55);
+    ctx.lineCap = 'round';
+    var lineYs = [-h * 0.66, -h * 0.48, -h * 0.30];
+    var lineLens = [0.68, 0.54, 0.42];
+    for (var i = 0; i < lineYs.length; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-halfW + w * 0.18, lineYs[i]);
+      ctx.lineTo(-halfW + w * (0.18 + lineLens[i]), lineYs[i] + (i === 1 ? -0.6 : 0.4));
+      ctx.stroke();
+    }
+
+    // Curled corner fold highlight triangle
+    ctx.beginPath();
+    ctx.moveTo(halfW - curl, 0);
+    ctx.quadraticCurveTo(halfW - curl * 0.85, -curl * 0.62, halfW, -curl * 0.85);
+    ctx.quadraticCurveTo(halfW - curl * 0.28, -curl * 0.22, halfW - curl, 0);
+    ctx.closePath();
+    ctx.fillStyle = '#FBE8BE';
+    ctx.fill();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = Math.max(1, inkW * 0.65);
+    ctx.stroke();
+
+    // Crisp outer ink outline on sticky note
+    ctx.beginPath();
+    ctx.moveTo(-halfW, -h);
+    ctx.lineTo(halfW, -h);
+    ctx.lineTo(halfW, -curl * 0.85);
+    ctx.quadraticCurveTo(halfW - curl * 0.22, -curl * 0.12, halfW - curl, 0);
+    ctx.lineTo(-halfW, 0);
+    ctx.closePath();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkW;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Bent-wire metallic paperclip clipped over the upper-left edge
+    var clipX = -halfW * 0.46;
+    var clipTopY = -h - r * 0.26;
+    var clipW = r * 0.44;
+    var clipH = r * 0.96;
+
+    function tracePaperclipPath() {
+      ctx.beginPath();
+      ctx.moveTo(clipX + clipW * 0.28, clipTopY + clipH * 0.82);
+      ctx.lineTo(clipX + clipW * 0.28, clipTopY + clipW * 0.48);
+      ctx.arc(clipX, clipTopY + clipW * 0.48, clipW * 0.28, 0, Math.PI, true);
+      ctx.lineTo(clipX - clipW * 0.28, clipTopY + clipH * 0.92);
+      ctx.arc(clipX + clipW * 0.08, clipTopY + clipH * 0.92, clipW * 0.36, Math.PI, 0, true);
+      ctx.lineTo(clipX + clipW * 0.44, clipTopY + clipW * 0.44);
+      ctx.arc(clipX, clipTopY + clipW * 0.44, clipW * 0.44, 0, Math.PI, true);
+      ctx.lineTo(clipX - clipW * 0.44, clipTopY + clipH * 0.42);
+    }
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Dark ink casing of the wire
+    tracePaperclipPath();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = Math.max(2.6, inkW * 1.9);
+    ctx.stroke();
+    // Steel-slate inner wire fill
+    tracePaperclipPath();
+    ctx.strokeStyle = '#6A6E6B';
+    ctx.lineWidth = Math.max(1.3, inkW * 0.92);
+    ctx.stroke();
+    // Cream metallic glint on top arc
+    ctx.beginPath();
+    ctx.arc(clipX, clipTopY + clipW * 0.44, clipW * 0.44, Math.PI * 1.15, Math.PI * 1.75);
+    ctx.strokeStyle = palette.creamLight;
+    ctx.lineWidth = Math.max(0.8, inkW * 0.4);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawCeramicCoffeeMug(ctx, r, inkW, palette, shadowAlpha, options) {
+    // Medium tier: warm oatmeal glazed ceramic coffee mug matching Base Image.jpg
+    var bodyW = r * 1.92;
+    var halfW = bodyW * 0.5;
+    var bodyH = r * 2.12;
+    var rimRy = bodyW * 0.16;
+    var rimY = -bodyH + rimRy * 0.5;
+    var baseRound = r * 0.26;
+
+    drawItemContactShadow(ctx, halfW * 1.08, Math.max(3, r * 0.16), shadowAlpha * 0.34);
+
+    ctx.save();
+
+    // Right-side curved C-handle
+    var handleTopY = -bodyH * 0.76;
+    var handleBotY = -bodyH * 0.24;
+    var handleOutX = halfW + r * 0.56;
+    var handleMidY = (handleTopY + handleBotY) * 0.5;
+
+    ctx.beginPath();
+    ctx.moveTo(halfW - 2, handleTopY);
+    ctx.bezierCurveTo(
+      handleOutX + r * 0.08, handleTopY - r * 0.04,
+      handleOutX + r * 0.10, handleBotY + r * 0.04,
+      halfW - 2, handleBotY
+    );
+    ctx.lineTo(halfW - 2, handleBotY - r * 0.22);
+    ctx.bezierCurveTo(
+      handleOutX - r * 0.18, handleBotY - r * 0.16,
+      handleOutX - r * 0.18, handleTopY + r * 0.16,
+      halfW - 2, handleTopY + r * 0.22
+    );
+    ctx.closePath();
+
+    var handleGrad = ctx.createLinearGradient(halfW, handleTopY, handleOutX, handleBotY);
+    handleGrad.addColorStop(0.0, palette.oatmeal);
+    handleGrad.addColorStop(0.6, '#CFC0A8');
+    handleGrad.addColorStop(1.0, '#B9A68B');
+    ctx.fillStyle = handleGrad;
+    ctx.fill();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkW;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Main mug body silhouette (flat-bottomed with soft rounded lower corners)
+    function traceMugBody() {
+      ctx.beginPath();
+      ctx.moveTo(-halfW, rimY);
+      ctx.lineTo(-halfW, -baseRound);
+      ctx.quadraticCurveTo(-halfW, 0, -halfW + baseRound, 0);
+      ctx.lineTo(halfW - baseRound, 0);
+      ctx.quadraticCurveTo(halfW, 0, halfW, -baseRound);
+      ctx.lineTo(halfW, rimY);
+      ctx.closePath();
+    }
+
+    var bodyGrad = ctx.createLinearGradient(-halfW, 0, halfW, 0);
+    bodyGrad.addColorStop(0.0, '#EDE6D6');
+    bodyGrad.addColorStop(0.24, palette.creamLight);
+    bodyGrad.addColorStop(0.58, palette.oatmeal);
+    bodyGrad.addColorStop(0.86, '#CCBFA8');
+    bodyGrad.addColorStop(1.0, '#B8A68D');
+
+    traceMugBody();
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // Subtle lower-curve ceramic shadow + stipple grain inside mug body
+    ctx.save();
+    ctx.clip();
+    var bottomShade = ctx.createLinearGradient(0, -bodyH * 0.35, 0, 2);
+    bottomShade.addColorStop(0, 'rgba(43, 40, 37, 0)');
+    bottomShade.addColorStop(1, 'rgba(43, 40, 37, 0.14)');
+    ctx.fillStyle = bottomShade;
+    ctx.fillRect(-halfW, -bodyH, bodyW, bodyH + 2);
+
+    var stipple = ensureStipplePattern(ctx);
+    if (stipple) {
+      ctx.globalAlpha = 0.24;
+      ctx.fillStyle = stipple;
+      ctx.fillRect(0, -bodyH, halfW, bodyH);
+    }
+    ctx.restore();
+
+    // Mug body outer ink stroke (sides + rounded bottom)
+    ctx.beginPath();
+    ctx.moveTo(-halfW, rimY);
+    ctx.lineTo(-halfW, -baseRound);
+    ctx.quadraticCurveTo(-halfW, 0, -halfW + baseRound, 0);
+    ctx.lineTo(halfW - baseRound, 0);
+    ctx.quadraticCurveTo(halfW, 0, halfW, -baseRound);
+    ctx.lineTo(halfW, rimY);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkW;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Elliptical ceramic top rim
+    ctx.beginPath();
+    ctx.ellipse(0, rimY, halfW, rimRy, 0, 0, Math.PI * 2);
+    ctx.fillStyle = palette.creamLight;
+    ctx.fill();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkW;
+    ctx.stroke();
+
+    // Rich dark coffee surface inside the rim
+    var coffeeRx = halfW * 0.84;
+    var coffeeRy = rimRy * 0.72;
+    ctx.beginPath();
+    ctx.ellipse(0, rimY + rimRy * 0.14, coffeeRx, coffeeRy, 0, 0, Math.PI * 2);
+    var coffeeGrad = ctx.createLinearGradient(-coffeeRx, rimY, coffeeRx, rimY + coffeeRy);
+    coffeeGrad.addColorStop(0.0, '#4A3629');
+    coffeeGrad.addColorStop(0.55, '#35261E');
+    coffeeGrad.addColorStop(1.0, '#261C16');
+    ctx.fillStyle = coffeeGrad;
+    ctx.fill();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = Math.max(1, inkW * 0.7);
+    ctx.stroke();
+
+    // Subtle warm crema highlight crescent
+    ctx.beginPath();
+    ctx.ellipse(-coffeeRx * 0.22, rimY + rimRy * 0.04, coffeeRx * 0.42, coffeeRy * 0.36, -0.1, Math.PI * 1.1, Math.PI * 1.9);
+    ctx.strokeStyle = 'rgba(230, 222, 200, 0.28)';
+    ctx.lineWidth = Math.max(1, inkW * 0.65);
+    ctx.stroke();
+
+    // Subtle handle-shadow tick on mug side
+    ctx.strokeStyle = 'rgba(43, 40, 37, 0.16)';
+    ctx.lineWidth = Math.max(1, inkW * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(halfW - 2, handleMidY - r * 0.16);
+    ctx.lineTo(halfW - 2, handleMidY + r * 0.16);
+    ctx.stroke();
+
+    // Gentle meditative steam wisps when resting calmly
+    var steamAlpha = options && typeof options.steamAlpha === 'number' ? options.steamAlpha : 0;
+    var elapsed = options && typeof options.elapsed === 'number' ? options.elapsed : 0;
+    var seed = options && typeof options.seed === 'number' ? options.seed : 1;
+    if (steamAlpha > 0.02) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(243, 237, 224, ' + (0.28 * steamAlpha).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(1.1, inkW * 0.7);
+      ctx.lineCap = 'round';
+      for (var s = 0; s < 2; s++) {
+        var sx = (s === 0 ? -r * 0.24 : r * 0.20);
+        var phase = elapsed * 1.6 + seed * 1.7 + s * 2.4;
+        var sway = Math.sin(phase) * r * 0.12;
+        var baseSteamY = rimY - rimRy - r * 0.10;
+        var steamH = r * (0.48 + s * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(sx, baseSteamY);
+        ctx.quadraticCurveTo(sx + sway, baseSteamY - steamH * 0.5, sx - sway * 0.7, baseSteamY - steamH);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawThickHardcoverManual(ctx, r, inkW, palette, shadowAlpha) {
+    // Heavy tier: broad, dense terracotta hardcover desk manual with stacked cream pages
+    var w = r * 2.52;
+    var halfW = w * 0.5;
+    var h = r * 1.18;
+    var coverThick = Math.max(4, h * 0.13);
+    var spineW = r * 0.34;
+    var topLift = h * 0.26;
+    var topSkew = r * 0.26;
+
+    // Heavier, wider contact shadow so the manual feels dense and grounded
+    drawItemContactShadow(ctx, halfW * 1.04, Math.max(3.5, r * 0.15), shadowAlpha * 0.42);
+
+    ctx.save();
+
+    var frontTopY = -h + topLift;
+    var pageTopY = frontTopY + coverThick * 0.85;
+    var pageBotY = -coverThick;
+    var spineLeftX = -halfW;
+    var spineFrontTopX = spineLeftX + r * 0.12;
+    var spineRightX = -halfW + spineW;
+
+    // 1. 2.5D top hardcover plane (terracotta linen)
+    var topGrad = ctx.createLinearGradient(-halfW, -h, halfW, frontTopY);
+    topGrad.addColorStop(0.0, '#D78A69');
+    topGrad.addColorStop(0.65, palette.terracotta);
+    topGrad.addColorStop(1.0, '#B56B4E');
+
+    ctx.beginPath();
+    ctx.moveTo(spineLeftX + topSkew * 0.65, -h);
+    ctx.lineTo(halfW - topSkew * 0.35, -h);
+    ctx.lineTo(halfW, frontTopY);
+    ctx.lineTo(spineFrontTopX, frontTopY);
+    ctx.closePath();
+    ctx.fillStyle = topGrad;
+    ctx.fill();
+
+    // Cream cover label patch on top cover
+    ctx.beginPath();
+    ctx.moveTo(-halfW * 0.26 + topSkew * 0.35, -h + topLift * 0.24);
+    ctx.lineTo(halfW * 0.46 + topSkew * 0.12, -h + topLift * 0.24);
+    ctx.lineTo(halfW * 0.42, frontTopY - topLift * 0.22);
+    ctx.lineTo(-halfW * 0.30, frontTopY - topLift * 0.22);
+    ctx.closePath();
+    ctx.fillStyle = palette.oatmeal;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(30, 27, 24, 0.55)';
+    ctx.lineWidth = Math.max(0.9, inkW * 0.52);
+    ctx.stroke();
+
+    // 2. Stacked creamy oatmeal pages along the front face
+    var pageLeftX = spineRightX - 2;
+    var pageRightX = halfW - r * 0.08;
+    var pageGrad = ctx.createLinearGradient(0, pageTopY, 0, pageBotY);
+    pageGrad.addColorStop(0.0, '#F3EDE0');
+    pageGrad.addColorStop(0.5, palette.oatmeal);
+    pageGrad.addColorStop(1.0, '#D4C7AD');
+
+    ctx.fillStyle = pageGrad;
+    ctx.fillRect(pageLeftX, pageTopY, pageRightX - pageLeftX, pageBotY - pageTopY);
+
+    // Hand-drawn horizontal page ruling lines
+    ctx.strokeStyle = 'rgba(43, 40, 37, 0.34)';
+    ctx.lineWidth = Math.max(0.85, inkW * 0.45);
+    var pageCount = 4;
+    for (var p = 1; p <= pageCount; p++) {
+      var py = pageTopY + ((pageBotY - pageTopY) * p) / (pageCount + 1);
+      ctx.beginPath();
+      ctx.moveTo(pageLeftX + 2, py);
+      ctx.lineTo(pageRightX - 2, py);
+      ctx.stroke();
+    }
+
+    // Top-cover overhang lip along front edge
+    ctx.fillStyle = '#B86B4D';
+    ctx.fillRect(spineRightX - 1, frontTopY, halfW - spineRightX + 1, coverThick * 0.9);
+
+    // Bottom hardcover board resting solidly on beam
+    ctx.fillStyle = '#9D573D';
+    ctx.fillRect(spineRightX - 1, pageBotY, halfW - spineRightX + 1, coverThick);
+
+    // 3. Rounded heavy terracotta-walnut spine on the left
+    var spineGrad = ctx.createLinearGradient(spineLeftX, 0, spineRightX, 0);
+    spineGrad.addColorStop(0.0, '#854630');
+    spineGrad.addColorStop(0.45, '#A95E43');
+    spineGrad.addColorStop(1.0, '#965038');
+
+    ctx.beginPath();
+    ctx.moveTo(spineRightX, frontTopY);
+    ctx.lineTo(spineFrontTopX, frontTopY);
+    ctx.quadraticCurveTo(spineLeftX - r * 0.08, (frontTopY + 0) * 0.5, spineLeftX + r * 0.10, 0);
+    ctx.lineTo(spineRightX, 0);
+    ctx.closePath();
+    ctx.fillStyle = spineGrad;
+    ctx.fill();
+
+    // Two debossed golden-amber spine bands
+    ctx.strokeStyle = palette.amber;
+    ctx.lineWidth = Math.max(1.5, inkW * 0.9);
+    ctx.beginPath();
+    ctx.moveTo(spineLeftX + r * 0.06, frontTopY + (0 - frontTopY) * 0.28);
+    ctx.lineTo(spineRightX - 2, frontTopY + (0 - frontTopY) * 0.28);
+    ctx.moveTo(spineLeftX + r * 0.06, frontTopY + (0 - frontTopY) * 0.72);
+    ctx.lineTo(spineRightX - 2, frontTopY + (0 - frontTopY) * 0.72);
+    ctx.stroke();
+
+    // 4. Crisp dark ink outlines defining cover, spine, and page block
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = inkW;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // Top cover outline
+    ctx.beginPath();
+    ctx.moveTo(spineLeftX + topSkew * 0.65, -h);
+    ctx.lineTo(halfW - topSkew * 0.35, -h);
+    ctx.lineTo(halfW, frontTopY);
+    ctx.lineTo(spineFrontTopX, frontTopY);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Front spine + boards + page edges
+    ctx.beginPath();
+    ctx.moveTo(spineFrontTopX, frontTopY);
+    ctx.quadraticCurveTo(spineLeftX - r * 0.08, frontTopY * 0.5, spineLeftX + r * 0.10, 0);
+    ctx.lineTo(halfW, 0);
+    ctx.lineTo(halfW, pageBotY);
+    ctx.lineTo(pageRightX, pageBotY);
+    ctx.lineTo(pageRightX, pageTopY);
+    ctx.lineTo(halfW, pageTopY);
+    ctx.lineTo(halfW, frontTopY);
+    ctx.stroke();
+
+    // Vertical spine crease divider
+    ctx.beginPath();
+    ctx.moveTo(spineRightX, frontTopY);
+    ctx.lineTo(spineRightX, 0);
+    ctx.stroke();
+
+    // Bottom page seam line
+    ctx.lineWidth = Math.max(1, inkW * 0.72);
+    ctx.beginPath();
+    ctx.moveTo(spineRightX, pageTopY);
+    ctx.lineTo(pageRightX, pageTopY);
+    ctx.moveTo(spineRightX, pageBotY);
+    ctx.lineTo(pageRightX, pageBotY);
+    ctx.stroke();
+
+    // 5. Amber silk bookmark ribbon peeking out in front of the right page edge
+    var ribX = halfW - r * 0.44;
+    var ribW = r * 0.22;
+    var ribY = pageTopY + (pageBotY - pageTopY) * 0.42;
+    var ribBot = Math.min(2, coverThick * 0.35);
+    ctx.beginPath();
+    ctx.moveTo(ribX, ribY);
+    ctx.lineTo(ribX + ribW, ribY);
+    ctx.lineTo(ribX + ribW, ribBot);
+    ctx.lineTo(ribX + ribW * 0.5, ribBot - r * 0.13);
+    ctx.lineTo(ribX, ribBot);
+    ctx.closePath();
+    ctx.fillStyle = palette.amber;
+    ctx.fill();
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = Math.max(1, inkW * 0.65);
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawItemShape(ctx, tierId, radiusPx, options) {
+    var opts = options || {};
+    var palette = opts.palette || getPalette();
+    var scale = typeof opts.scale === 'number' ? opts.scale : 1;
+    var inkW = clamp(2.0 * scale, 1.4, 2.7);
+    var shadowAlpha = typeof opts.shadowAlpha === 'number' ? opts.shadowAlpha : 1.0;
+
+    if (tierId === 'light') {
+      drawStickyNoteAndPaperclip(ctx, radiusPx, inkW, palette, shadowAlpha);
+    } else if (tierId === 'heavy') {
+      drawThickHardcoverManual(ctx, radiusPx, inkW, palette, shadowAlpha);
+    } else {
+      drawCeramicCoffeeMug(ctx, radiusPx, inkW, palette, shadowAlpha, opts);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Object Effects: Falling Air Streaks, Landing Settle Puffs, Soft-Reset Mist
+  // ---------------------------------------------------------------------------
+  function drawFallingStreaks(ctx, screenX, screenY, r, vy) {
+    var speed = Math.abs(vy || 0);
+    if (speed < 0.08) {
+      return;
+    }
+    var len = clamp(speed * 26, 12, 68);
+    var streakAlpha = clamp(speed * 0.24, 0.08, 0.28);
+
+    ctx.save();
+    var offsets = [-r * 0.78, -r * 0.24, r * 0.34, r * 0.80];
+    var topY = screenY - r * 1.95;
+
+    for (var i = 0; i < offsets.length; i++) {
+      var sx = screenX + offsets[i];
+      var sLen = len * (i % 2 === 0 ? 1.0 : 0.72);
+      var grad = ctx.createLinearGradient(sx, topY, sx, topY - sLen);
+      grad.addColorStop(0, 'rgba(243, 237, 224, ' + streakAlpha.toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(243, 237, 224, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = i % 2 === 0 ? 2.2 : 1.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx, topY);
+      ctx.lineTo(sx, topY - sLen);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawLandingDustPuffs(ctx, r, settleProgress, impactSpeed) {
+    // settleProgress goes 0 (just landed) -> 1 (settled)
+    var fade = 1 - smoothstep(settleProgress);
+    if (fade <= 0.02) {
+      return;
+    }
+    var strength = clamp((impactSpeed || 1.0) / 1.6, 0.5, 1.35);
+    var spread = r * (0.45 + settleProgress * 1.15 * strength);
+
+    ctx.save();
+    for (var side = -1; side <= 1; side += 2) {
+      for (var k = 0; k < 2; k++) {
+        var px = side * (spread * (0.72 + k * 0.34));
+        var py = -(2 + settleProgress * (6 + k * 5) * strength);
+        var pr = Math.max(1.5, r * (0.14 - k * 0.04) * (0.6 + settleProgress * 0.6));
+        ctx.fillStyle = 'rgba(243, 237, 224, ' + (0.38 * fade * (k === 0 ? 1 : 0.7)).toFixed(3) + ')';
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSlidingWisps(ctx, r, slideVel, alpha) {
+    var speed = Math.abs(slideVel || 0);
+    if (speed < 0.1 || alpha <= 0.05) {
+      return;
+    }
+    var trailDir = slideVel > 0 ? -1 : 1;
+    var len = clamp(speed * 22, 8, 36);
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (var i = 0; i < 2; i++) {
+      var y = -(r * (0.28 + i * 0.42));
+      var x0 = trailDir * r * 0.85;
+      var x1 = x0 + trailDir * len * (1 - i * 0.25);
+      var grad = ctx.createLinearGradient(x0, y, x1, y);
+      grad.addColorStop(0, 'rgba(230, 222, 200, ' + (0.34 * alpha).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(230, 222, 200, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawDissolveMistPuff(ctx, r, rawAlpha) {
+    // Peaks mid-fade as the item glides off the beam into warm oatmeal mist
+    var dissolve = 1 - clamp(rawAlpha, 0, 1);
+    if (dissolve <= 0.02 || rawAlpha <= 0.01) {
+      return;
+    }
+    var mistStrength = Math.sin(dissolve * Math.PI) * 0.65;
+    var puffR = r * (1.15 + dissolve * 1.15);
+
+    ctx.save();
+    var grad = ctx.createRadialGradient(0, -r * 0.7, puffR * 0.1, 0, -r * 0.7, puffR);
+    grad.addColorStop(0.0, 'rgba(230, 222, 200, ' + mistStrength.toFixed(3) + ')');
+    grad.addColorStop(0.6, 'rgba(230, 222, 200, ' + (mistStrength * 0.45).toFixed(3) + ')');
+    grad.addColorStop(1.0, 'rgba(230, 222, 200, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.7, puffR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawObjects(ctx, layout, physics, elapsed, palette) {
+    if (!physics || !physics.objects || physics.objects.length === 0) {
+      return;
+    }
+
+    var theta = typeof physics.theta === 'number' ? physics.theta : 0;
+
+    for (var i = 0; i < physics.objects.length; i++) {
+      var obj = physics.objects[i];
+      if (!obj) {
+        continue;
+      }
+
+      var rawAlpha = typeof obj.alpha === 'number' ? clamp(obj.alpha, 0, 1) : 1;
+      if (rawAlpha <= 0.004) {
+        continue;
+      }
+
+      var r = getTierRadiusPx(obj.tier, obj, layout);
+      var pos = getObjectScreenPosition(obj, layout, theta);
+
+      // Motion streaks behind falling objects (echoing the falling cassette in Base Image.jpg)
+      if (obj.state === 'falling') {
+        drawFallingStreaks(ctx, pos.x, pos.y, r, obj.vy);
+      }
+
+      // Compute clean rotation: gentle natural drop angle while falling, locked to beam on land
+      var drawRot = typeof obj.rotation === 'number' ? obj.rotation : theta;
+      if (obj.state === 'falling') {
+        var tiltSeed = (hashUnit(obj.id || (i + 1)) - 0.5) * 0.16;
+        var approach = 1 - clamp((obj.heightAboveBeam || 0) / 0.22, 0, 1);
+        drawRot = tiltSeed * (1 - approach) + theta * approach;
+      }
+
+      // Clean damped squash-and-stretch settle upon landing (no jitter)
+      var scaleX = 1;
+      var scaleY = 1;
+      var settleProgress = 1;
+      if (obj.state === 'resting' && obj.settleTimer > 0 && obj.settleDuration > 0) {
+        settleProgress = clamp(1 - (obj.settleTimer / obj.settleDuration), 0, 1);
+        var impactFactor = clamp((obj.impactSpeed || 1.0) / 1.75, 0.45, 1.3);
+        var tierSquash = obj.tier === 'heavy' ? 0.085 : (obj.tier === 'light' ? 0.11 : 0.13);
+        var pulseCurve = Math.sin(settleProgress * Math.PI) * Math.exp(-1.9 * settleProgress);
+        var squash = pulseCurve * tierSquash * impactFactor;
+        scaleX = 1 + squash;
+        scaleY = 1 - squash;
+      }
+
+      // Smooth fade alpha & slight soft mist expansion during soft reset
+      var drawAlpha = obj.state === 'sliding' ? smoothstep(rawAlpha) : rawAlpha;
+      var mistExpand = (obj.state === 'sliding' && obj.offBeam) ? (1 + (1 - drawAlpha) * 0.06) : 1;
+
+      // Contact shadow strength: none in mid-air or off-beam, slightly reduced while sliding
+      var shadowAlpha = 1.0;
+      if (obj.state === 'falling' || obj.offBeam) {
+        shadowAlpha = 0;
+      } else if (obj.state === 'sliding') {
+        shadowAlpha = 0.55 * drawAlpha;
+      }
+
+      var steamAlpha = (obj.tier === 'medium' && obj.state === 'resting' && rawAlpha > 0.85) ? 1 : 0;
+
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(drawRot);
+
+      if (obj.state === 'resting' && obj.settleTimer > 0 && obj.settleDuration > 0) {
+        drawLandingDustPuffs(ctx, r, settleProgress, obj.impactSpeed);
+      }
+
+      if (obj.state === 'sliding' && !obj.offBeam) {
+        drawSlidingWisps(ctx, r, obj.slideVel, drawAlpha);
+      }
+
+      ctx.save();
+      ctx.globalAlpha = drawAlpha;
+      ctx.scale(scaleX * mistExpand, scaleY * mistExpand);
+      drawItemShape(ctx, obj.tier, r, {
+        palette: palette,
+        scale: layout.scale,
+        shadowAlpha: shadowAlpha,
+        steamAlpha: steamAlpha,
+        elapsed: elapsed,
+        seed: obj.id || (i + 1)
+      });
+      ctx.restore();
+
+      if (obj.state === 'sliding' && rawAlpha < 0.99) {
+        drawDissolveMistPuff(ctx, r, rawAlpha);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  // Optional lightweight aim preview when js/input.js supplies hover/drag coordinates
+  function drawAimPreview(ctx, layout, state, palette) {
+    var input = state && state.input ? state.input : null;
+    var physics = state && state.physics ? state.physics : null;
+    if (!input || (physics && physics.mode !== 'active')) {
+      return;
+    }
+
+    var aimX = null;
+    if (input.isAiming || input.showPreview || input.active) {
+      if (typeof input.aimX === 'number' && isFinite(input.aimX)) {
+        aimX = input.aimX;
+      } else if (typeof input.previewX === 'number' && isFinite(input.previewX)) {
+        aimX = input.previewX;
+      }
+    }
+    if (aimX === null) {
+      return;
+    }
+
+    var theta = physics && typeof physics.theta === 'number' ? physics.theta : 0;
+    var tierId = input.selectedTier || state.selectedTier || 'medium';
+    var r = getTierRadiusPx(tierId, null, layout);
+    var startY = (physics && physics.params && typeof physics.params.DROP_START_Y === 'number')
+      ? physics.params.DROP_START_Y
+      : 0.78;
+    var surfaceY = -aimX * Math.tan(theta);
+    var topPos = getObjectScreenPosition({ worldX: aimX, y: Math.max(startY, surfaceY + 0.35) }, layout, theta);
+    var landPos = getObjectScreenPosition({ worldX: aimX, y: surfaceY }, layout, theta);
+
+    ctx.save();
+    // Subtle dotted plumb guide line from drop height to beam surface
+    ctx.strokeStyle = 'rgba(243, 237, 224, 0.36)';
+    ctx.lineWidth = Math.max(1.2, 1.4 * layout.scale);
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath();
+    ctx.moveTo(topPos.x, topPos.y + 4);
+    ctx.lineTo(landPos.x, landPos.y - 4);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Translucent ghost item at the release point
+    ctx.translate(topPos.x, topPos.y);
+    ctx.globalAlpha = 0.45;
+    drawItemShape(ctx, tierId, r, {
+      palette: palette,
+      scale: layout.scale,
+      shadowAlpha: 0
+    });
+    ctx.restore();
+  }
+
+  // Lightweight fallback for Milestone 2 crowd entities if present in physics.crowd
+  function drawCrowdPlaceholders(ctx, layout, physics, palette) {
+    if (!physics || !physics.crowd || physics.crowd.length === 0) {
+      return;
+    }
+    var theta = typeof physics.theta === 'number' ? physics.theta : 0;
+    var h = Math.max(18, 28 * layout.scale);
+
+    for (var i = 0; i < physics.crowd.length; i++) {
+      var person = physics.crowd[i];
+      if (!person) {
+        continue;
+      }
+      var alpha = typeof person.alpha === 'number' ? clamp(person.alpha, 0, 1) : 1;
+      if (alpha <= 0.01) {
+        continue;
+      }
+      var pos = getObjectScreenPosition(person, layout, theta);
+      var rot = typeof person.rotation === 'number' ? person.rotation : theta;
+
+      ctx.save();
+      ctx.globalAlpha = smoothstep(alpha);
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(rot);
+      ctx.fillStyle = palette.ink;
+      ctx.strokeStyle = palette.ink;
+      ctx.lineCap = 'round';
+
+      // Minimalist hand-drawn ink silhouette matching Base Image.jpg
+      ctx.beginPath();
+      ctx.arc(0, -h * 0.84, h * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.lineWidth = Math.max(2.2, h * 0.15);
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.68);
+      ctx.lineTo(0, -h * 0.30);
+      ctx.stroke();
+
+      ctx.lineWidth = Math.max(1.6, h * 0.10);
+      ctx.beginPath();
+      ctx.moveTo(-h * 0.12, 0);
+      ctx.lineTo(0, -h * 0.32);
+      ctx.lineTo(h * 0.12, 0);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 7: Central Glowing Dotted/Dashed Amber Golden Mean Bracket (#F4C97A)
+  // ---------------------------------------------------------------------------
+  function getGoldenBracketRect(layout) {
+    var size = clamp(
+      Math.min(layout.beamHalfLength * 0.45, layout.height * 0.27),
+      96,
+      235
+    );
+    var left = layout.fulcrumX - size * 0.5;
+    // Matches Base Image.jpg: frames the center of the beam and overlaps upper fulcrum
+    var bottom = layout.fulcrumY + layout.fulcrumHeight * 0.34;
+    var top = bottom - size;
+    return {
+      x: left,
+      y: top,
+      w: size,
+      h: size
+    };
+  }
+
+  function drawGoldenMeanBackGlow(ctx, layout, elapsed, glowStrength) {
+    if (glowStrength <= 0.01) {
+      return;
+    }
+    var rect = getGoldenBracketRect(layout);
+    var cx = rect.x + rect.w * 0.5;
+    var cy = rect.y + rect.h * 0.5;
+    var pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
+    var radius = rect.w * (0.78 + 0.08 * pulse);
+
+    ctx.save();
+    var grad = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius);
+    grad.addColorStop(0.0, 'rgba(244, 201, 122, ' + ((0.14 + 0.08 * pulse) * glowStrength).toFixed(3) + ')');
+    grad.addColorStop(0.55, 'rgba(244, 201, 122, ' + ((0.06 + 0.04 * pulse) * glowStrength).toFixed(3) + ')');
+    grad.addColorStop(1.0, 'rgba(244, 201, 122, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function plotBracketPerimeterDots(ctx, rect, dotsPerSide, dotRadius) {
+    var x0 = rect.x;
+    var y0 = rect.y;
+    var x1 = rect.x + rect.w;
+    var y1 = rect.y + rect.h;
+    var i;
+    var t;
+
+    ctx.beginPath();
+    // Top edge (left to right, inclusive of both top corners)
+    for (i = 0; i <= dotsPerSide; i++) {
+      t = i / dotsPerSide;
+      var tx = x0 + rect.w * t;
+      ctx.moveTo(tx + dotRadius, y0);
+      ctx.arc(tx, y0, dotRadius, 0, Math.PI * 2);
+    }
+    // Bottom edge (left to right, inclusive of both bottom corners)
+    for (i = 0; i <= dotsPerSide; i++) {
+      t = i / dotsPerSide;
+      var bx = x0 + rect.w * t;
+      ctx.moveTo(bx + dotRadius, y1);
+      ctx.arc(bx, y1, dotRadius, 0, Math.PI * 2);
+    }
+    // Left and right interior dots (excluding corners already plotted)
+    for (i = 1; i < dotsPerSide; i++) {
+      t = i / dotsPerSide;
+      var sy = y0 + rect.h * t;
+      ctx.moveTo(x0 + dotRadius, sy);
+      ctx.arc(x0, sy, dotRadius, 0, Math.PI * 2);
+      ctx.moveTo(x1 + dotRadius, sy);
+      ctx.arc(x1, sy, dotRadius, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+
+  function drawGoldenMeanBracket(ctx, layout, elapsed, glowStrength, palette) {
+    var rect = getGoldenBracketRect(layout);
+    var pulse = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
+    var activeStrength = clamp(glowStrength, 0, 1);
+
+    // Choose even dot count matching the crisp dotted frame in Base Image.jpg
+    var dotsPerSide = Math.max(12, Math.min(20, Math.round(rect.w / (10.5 * Math.max(0.75, layout.scale)))));
+    var baseDotR = clamp(1.95 * layout.scale, 1.5, 2.6);
+
+    ctx.save();
+
+    // 1. Subtle dashed amber guide hairline connecting the bracket perimeter
+    ctx.save();
+    ctx.strokeStyle = palette.amber;
+    ctx.globalAlpha = 0.08 + (0.14 + 0.08 * pulse) * activeStrength;
+    ctx.lineWidth = Math.max(1.0, 1.2 * layout.scale);
+    ctx.setLineDash([4, 6]);
+    ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+    ctx.restore();
+
+    // 2. Warm glowing amber bloom pass (pulses warmly while |theta| <= 4.5 deg)
+    if (activeStrength > 0.02) {
+      ctx.save();
+      ctx.fillStyle = palette.amber;
+      ctx.shadowColor = palette.amber;
+      ctx.shadowBlur = (12 + 11 * pulse) * Math.max(0.8, layout.scale);
+      ctx.globalAlpha = (0.34 + 0.24 * pulse) * activeStrength;
+      plotBracketPerimeterDots(ctx, rect, dotsPerSide, baseDotR * (1.45 + 0.16 * pulse));
+      ctx.restore();
+    }
+
+    // 3. Crisp amber dotted core (always gently visible as center target, bright & warm when active)
+    ctx.save();
+    ctx.fillStyle = activeStrength > 0.45 ? '#FBE5B0' : palette.amber;
+    if (activeStrength > 0.05) {
+      ctx.shadowColor = palette.amber;
+      ctx.shadowBlur = (6 + 5 * pulse) * activeStrength;
+    }
+    ctx.globalAlpha = 0.28 + (0.54 + 0.18 * pulse) * activeStrength;
+    plotBracketPerimeterDots(ctx, rect, dotsPerSide, baseDotR * (0.95 + 0.12 * pulse * activeStrength));
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Layer 8: Unifying Top Analog Grain Pass
+  // ---------------------------------------------------------------------------
+  function drawTopGrainPolish(ctx, layout, assets) {
+    var grainPattern = assets && typeof assets.getPattern === 'function'
+      ? assets.getPattern(ctx, 'grainOverlay', 'repeat')
+      : null;
+    if (!grainPattern) {
+      return;
+    }
+    ctx.save();
+    ctx.globalAlpha = 0.10;
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Visual Smoothing Update & Main Render Entry Point
+  // ---------------------------------------------------------------------------
+  function updateVisualSmoothing(elapsed, goldenTarget, mistTarget) {
+    if (!visualState.initialized || visualState.lastElapsed < 0 || elapsed < visualState.lastElapsed) {
+      visualState.goldenGlow = goldenTarget;
+      visualState.mistIntensity = mistTarget;
+      visualState.lastElapsed = elapsed;
+      visualState.initialized = true;
+      return;
+    }
+
+    var dt = clamp(elapsed - visualState.lastElapsed, 0, 0.1);
+    visualState.lastElapsed = elapsed;
+
+    if (dt > 0) {
+      var glowBlend = 1 - Math.exp(-7.5 * dt);
+      var mistBlend = 1 - Math.exp(-5.0 * dt);
+      visualState.goldenGlow += (goldenTarget - visualState.goldenGlow) * glowBlend;
+      visualState.mistIntensity += (mistTarget - visualState.mistIntensity) * mistBlend;
+    }
+  }
+
+  function init(ctx, assets, configObj) {
+    if (configObj) {
+      Config = configObj;
+    }
+    visualState.stipplePattern = null;
+    ensureDustPoints();
+    if (ctx) {
+      ensureStipplePattern(ctx);
+    }
+    return Mediocrity.Renderer;
+  }
+
+  function resetVisualState() {
+    visualState.initialized = false;
+    visualState.lastElapsed = -1;
+    visualState.goldenGlow = 1.0;
+    visualState.mistIntensity = 0.0;
+  }
+
+  function render(ctx, layout, state, assets) {
+    if (!ctx || !layout) {
+      return;
+    }
+
+    var safeState = state || {};
+    var physics = safeState.physics || null;
+    var elapsed = typeof safeState.elapsed === 'number'
+      ? safeState.elapsed
+      : (physics && typeof physics.elapsed === 'number' ? physics.elapsed : 0);
+    var palette = getPalette(Config);
+    var theta = physics && typeof physics.theta === 'number'
+      ? physics.theta
+      : 0;
+    var tippingRad = getTippingPointRad(Config, physics);
+
+    var goldenActive = isGoldenMeanActive(safeState, Config);
+    var mistTarget = 0;
+    if (physics && physics.mode === 'soft_reset') {
+      if (physics.softReset && physics.softReset.phase === 'sliding') {
+        mistTarget = 1.0;
+      } else if (physics.softReset && physics.softReset.phase === 'returning') {
+        mistTarget = clamp(1 - (physics.softReset.progress || 0) * 1.4, 0, 0.7);
+      }
+    }
+
+    updateVisualSmoothing(elapsed, goldenActive ? 1.0 : 0.0, mistTarget);
+
+    // 1. Textured terracotta -> oatmeal -> sage backdrop with analog grain & dust
+    drawBackdrop(ctx, layout, elapsed, assets, palette);
+
+    // 2. Soft stippled ground shadow beneath fulcrum and tilting beam
+    drawGroundShadow(ctx, layout, theta, tippingRad);
+
+    // 3. Soft ambient amber aura behind the center Golden Mean zone
+    drawGoldenMeanBackGlow(ctx, layout, elapsed, visualState.goldenGlow);
+
+    // 4. Rounded dark walnut fulcrum
+    drawFulcrum(ctx, layout, assets, palette);
+
+    // 5. Thick 2.5D tilting wooden balance beam
+    drawBalanceBeam(ctx, layout, theta, assets, palette);
+
+    // 6. Soft-reset mist veil near the tipped beam edge
+    drawSoftResetMist(ctx, layout, physics, elapsed);
+
+    // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
+    drawAimPreview(ctx, layout, safeState, palette);
+    drawCrowdPlaceholders(ctx, layout, physics, palette);
+    drawObjects(ctx, layout, physics, elapsed, palette);
+
+    // 8. Central glowing dotted/dashed amber Golden Mean bracket (#F4C97A)
+    drawGoldenMeanBracket(ctx, layout, elapsed, visualState.goldenGlow, palette);
+
+    // 9. Ultra-light unifying analog print grain across the frame
+    drawTopGrainPolish(ctx, layout, assets);
+  }
+
+  Mediocrity.Renderer = {
+    init: init,
+    render: render,
+    resetVisualState: resetVisualState,
+    isGoldenMeanActive: isGoldenMeanActive,
+    getObjectScreenPosition: getObjectScreenPosition,
+    getGoldenBracketRect: getGoldenBracketRect,
+    getTierRadiusPx: getTierRadiusPx,
+    drawItemShape: drawItemShape
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
