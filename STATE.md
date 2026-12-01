@@ -46,6 +46,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #195 Plan 193, step 2: Independent review: gemini, done
 - #194 Plan 193, step 1: Keep crowd on both sides of the plank: claude_code, done; decisions.md, js/config.js, js/crowd.js +4 more
 - #193 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
 - #192 Plan 181, step 11: Independent review: gemini, done
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #190 Plan 181, step 9: Crowd behaviour tests: claude_code, done; tests/crowd.test.js, tests/physics.test.js
 - #189 Plan 181, step 8: Draw crowd on both sides and the plank: claude_code, done; js/renderer.js, tests/renderer.test.js
 - #188 Plan 181, step 7: Jumping off the plank: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
-- #187 Plan 181, step 6: Plank occupancy and spacing: claude_code, done; js/config.js, js/crowd.js, tests/crowd.test.js
