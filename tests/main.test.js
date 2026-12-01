@@ -109,7 +109,33 @@ test('restart empties the beam and starts a fresh crowd', () => {
   assert.equal(state.physics.crowd, state.crowd.figures);
 });
 
-test('a soft reset clears the crowd, holds the spawner, then resets it', () => {
+test('a soft reset leaves figures off the plank in the scene, and jumps still land', () => {
+  const { state, app, Config, Physics, Crowd } = bootGame();
+  const grounded = Crowd.spawn(state.crowd, { x: -1.2, state: 'standing' });
+  const jumper = Crowd.spawn(state.crowd, { x: 1, state: 'jumping' });
+  jumper.jump = {
+    arc: Physics.createJumpArc(1, 0, 1.32, Config.PHYSICS.GROUND_Y, 0.7, Config.PHYSICS),
+    elapsed: 0,
+    landState: 'standing'
+  };
+  const walker = Crowd.spawn(state.crowd, { x: 0.4 });
+  Physics.triggerSoftReset(state.physics, 1);
+
+  for (let i = 0; i < 3000 && state.physics.mode === 'soft_reset'; i++) {
+    app.stepOnce();
+  }
+
+  assert.equal(state.physics.mode, 'active');
+  assert.deepEqual(Array.from(state.crowd.figures, (f) => f.id), [grounded.id, jumper.id]);
+  assert.equal(state.physics.crowd, state.crowd.figures);
+  assert.equal(grounded.x, -1.2);
+  assert.equal(grounded.state, 'standing');
+  assert.equal(jumper.state, 'standing');
+  assert.equal(jumper.y, Config.PHYSICS.GROUND_Y);
+  assert.ok(state.crowd.nextId > walker.id);
+});
+
+test('a soft reset clears the plank, holds the spawner, then restarts it', () => {
   const { state, app, Physics, Crowd } = bootGame();
   const before = state.crowd;
   Crowd.spawn(before, { x: 0.4 });

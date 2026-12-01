@@ -586,11 +586,16 @@
 
     // The world shares the crowd's figures array, so the renderer draws the
     // silhouettes, a soft reset slides them off, and their weight counts once
-    function resetCrowd() {
+    // previous (optional): a crowd whose remaining figures carry over
+    function resetCrowd(previous) {
       if (!Mediocrity.Crowd || !state.physics) {
         return;
       }
       state.crowd = Mediocrity.Crowd.createCrowd();
+      if (previous) {
+        Array.prototype.push.apply(state.crowd.figures, previous.figures);
+        state.crowd.nextId = previous.nextId;
+      }
       state.physics.crowd = state.crowd.figures;
     }
 
@@ -603,6 +608,8 @@
       // soft reset so nobody new walks onto the beam while it clears.
       if (crowd && !wasResetting) {
         Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0);
+      } else if (crowd) {
+        Mediocrity.Crowd.moveJumpers(crowd, dt); // Nobody hangs in mid-air
       }
 
       Mediocrity.Physics.step(world, dt, crowd);
@@ -612,7 +619,8 @@
         if (world.mode === 'soft_reset') {
           crowd.pending.length = 0; // Drop the rest of any wave in progress
         } else if (wasResetting) {
-          resetCrowd(); // Soft reset finished: start a fresh wave timer
+          // Soft reset finished: fresh wave timer, those off the plank stay
+          resetCrowd(crowd);
         }
       }
     }

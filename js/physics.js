@@ -591,7 +591,8 @@
 
     for (i = 0; i < world.crowd.length; i++) {
       var person = world.crowd[i];
-      if (person) {
+      // Only those on the plank slide; figures on the ground or mid-jump stay
+      if (person && !person.offBeam && person.state !== 'jumping') {
         person.state = 'sliding';
         person.offBeam = false;
         person.slideVel = direction * p.SLIDE_INITIAL_SPEED;
@@ -608,12 +609,18 @@
       thetaDeg: world.theta * RAD_TO_DEG
     });
 
-    // If no objects or silhouettes are present, enter smooth return immediately
-    if (world.objects.length === 0 && world.crowd.length === 0) {
+    // If there is nothing to slide off, enter smooth return immediately
+    if (isBeamCleared(world)) {
       enterSoftResetReturn(world);
     }
 
     return true;
+  }
+
+  function isBeamCleared(world) {
+    return world.objects.length === 0 && !world.crowd.some(function (person) {
+      return person && person.state === 'sliding';
+    });
   }
 
   function enterSoftResetReturn(world) {
@@ -648,6 +655,9 @@
 
     for (var i = list.length - 1; i >= 0; i--) {
       var entity = list[i];
+      if (entity.state !== 'sliding' && entity.state !== 'falling') {
+        continue; // A silhouette that was not on the plank
+      }
 
       if (entity.state === 'falling') {
         entity.vy -= p.DROP_GRAVITY * dt;
@@ -737,7 +747,7 @@
       updateSlidingEntities(world.objects, world, dt);
       updateSlidingEntities(world.crowd, world, dt);
 
-      if (world.objects.length === 0 && world.crowd.length === 0) {
+      if (isBeamCleared(world)) {
         enterSoftResetReturn(world);
       }
       return;

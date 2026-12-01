@@ -8,7 +8,8 @@
   //
   // Movement depends on state:
   //   walking  - moves, turns around at either plank end
-  //   leaving  - walks past the end, removed once beyond DESPAWN_MARGIN
+  //   leaving  - walks to a plank end, then jumps off (chance JUMP_CHANCE) and
+  //              stands on the ground there, or turns back as 'walking'
   //   idle     - waits on a side, then crosses (see below)
   //   crossing - walks to its spot on the other side, then is idle again
   //   on-plank - stands where it stopped while crossing, then walks on or jumps
@@ -19,7 +20,9 @@
   // alone and not counted in the mass readouts.
   //
   // Commute waves: update() runs a timer that sends a small group of 'leaving'
-  // figures from the beam centre toward one end, entering one after another.
+  // figures from the beam centre, entering one after another and heading to
+  // alternate ends. update() removes nobody, so a wave only fills the plank up to
+  // WAVE_SIZE_MAX walkers and commuters.
   //
   // Crossings: an idle side member waits a random time. Figures cannot pass each
   // other, so to keep them MIN_SPACING apart:
@@ -43,6 +46,8 @@
   //   - while crossers from its side are out, ready members queue at its edge.
   //     They stand where arrivals would land, so they all set off before the
   //     other side or a commute wave gets a turn
+  //   - if neither side has a spot free (a jump back can end like that), idle
+  //     members on one side step back out
   //
   // Jumping: when its stop ends, a member jumps with chance JUMP_CHANCE toward
   // the nearer plank end, on a Physics.createJumpArc arc to the ground. Jumping
@@ -241,16 +246,24 @@
     return crowd;
   }
 
-  // Queue one wave: a shared direction, each member a little behind the last
+  function isWalkerOrCommuter(figure) {
+    return figure.state === STATES.WALKING || figure.state === STATES.LEAVING;
+  }
+
+  // Queue one wave: alternate directions, so it spreads to both ends, each member
+  // a little behind the last
   function queueWave(crowd) {
     var settings = Config.CROWD;
     var sizes = settings.WAVE_SIZE_MAX - settings.WAVE_SIZE_MIN + 1;
     var size = settings.WAVE_SIZE_MIN + Math.floor(crowd.rng() * sizes);
     var direction = randomDirection(crowd.rng);
     var delay = 0;
+    var room = settings.WAVE_SIZE_MAX - crowd.pending.length -
+      crowd.figures.filter(isWalkerOrCommuter).length;
 
-    for (var i = 0; i < size; i++) {
+    for (var i = 0; i < Math.min(size, room); i++) {
       crowd.pending.push({ delay: delay, direction: direction });
+      direction = -direction;
       delay += randomBetween(crowd.rng, settings.WAVE_STAGGER_MIN_SEC, settings.WAVE_STAGGER_MAX_SEC);
     }
   }
@@ -338,7 +351,26 @@
     return true;
   }
 
-  // Fly jumpers along their arcs; one that lands settles on that side
+  // A commuter that has reached its plank end jumps off and stays where it lands,
+  // or turns back
+  function endCommutes(crowd, thetaRad) {
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      var direction = figure.direction;
+      var edgeX = direction > 0 ? Config.CROWD.PLANK_RIGHT_X : Config.CROWD.PLANK_LEFT_X;
+      if (figure.state !== STATES.LEAVING || (figure.x - edgeX) * direction < 0) {
+        continue;
+      }
+      if (crowd.rng() < Config.CROWD.JUMP_CHANCE && startJump(crowd, figure, thetaRad)) {
+        figure.jump.landState = STATES.STANDING;
+      } else {
+        figure.state = STATES.WALKING;
+        figure.direction = -direction;
+      }
+    }
+  }
+
+  // Fly jumpers along their arcs; one that lands stays on that side
   function moveJumpers(crowd, dt) {
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
@@ -354,7 +386,7 @@
       if (point.landed) {
         // Face the plank and start a new wait
         figure.direction = figure.side === SIDES.LEFT ? 1 : -1;
-        figure.state = STATES.IDLE;
+        figure.state = figure.jump.landState || STATES.IDLE;
         figure.restTime = nextCrossWait(crowd.rng);
         delete figure.jump;
       }
@@ -461,6 +493,26 @@
         figure.direction = direction;
         walkToward(figure, limit, direction, dt);
       }
+    }
+  }
+
+  // With the spot nearest the plank taken on both sides, nobody can cross. The
+  // side due to receive then walks its idle members back to its outermost spots,
+  // until there is room.
+  function makeRoom(crowd, dt, turn) {
+    if (!turn || crowd.figures.some(isInTransit) || crowd.figures.some(isAirborne) ||
+        getFreeOffset(crowd, SIDES.LEFT) !== null || getFreeOffset(crowd, SIDES.RIGHT) !== null) {
+      return;
+    }
+    var side = turn.side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
+    var away = -getCrossDirection(side);
+    var line = sortLeaderFirst(crowd.figures.filter(function (figure) {
+      return figure.side === side && figure.state === STATES.IDLE;
+    }), away);
+
+    for (var i = 0; i < line.length; i++) {
+      var spotX = getSideX(side, getSideDepth() - i * Config.CROWD.MIN_SPACING);
+      walkToward(line[i], stopBehind(spotX, line[i - 1], away), away, dt);
     }
   }
 
@@ -587,24 +639,19 @@
 
     var minX = Config.CROWD.PLANK_LEFT_X;
     var maxX = Config.CROWD.PLANK_RIGHT_X;
-    var margin = Config.CROWD.DESPAWN_MARGIN;
     var figures = crowd.figures;
 
-    // Backwards so removal does not skip figures
-    for (var i = figures.length - 1; i >= 0; i--) {
+    for (var i = 0; i < figures.length; i++) {
       var figure = figures[i];
-      var leaving = figure.state === STATES.LEAVING;
-      if (!leaving && figure.state !== STATES.WALKING) {
+      if (!isWalkerOrCommuter(figure)) {
         continue;
       }
 
       figure.x += figure.direction * figure.speed * figure.speedJitter * dt;
 
-      if (leaving) {
-        if (figure.x < minX - margin || figure.x > maxX + margin) {
-          figures.splice(i, 1);
-          continue;
-        }
+      if (figure.state === STATES.LEAVING) {
+        // Never past the end it is heading for; endCommutes decides what is next
+        figure.x = figure.direction > 0 ? Math.min(figure.x, maxX) : Math.max(figure.x, minX);
       } else {
         // Reflect the overshoot. Checking direction lets a figure that starts
         // past an end walk onto the beam.
@@ -620,9 +667,11 @@
     updateWaits(crowd, dt);
     // Before moveCrossers, so a jump that starts now begins at its take-off point
     moveJumpers(crowd, dt);
+    endCommutes(crowd, theta);
     moveCrossers(crowd, dt, theta);
     var turn = getTurn(crowd);
     moveQueue(crowd, dt, turn);
+    makeRoom(crowd, dt, turn);
     var nextCrossing = getNextCrossing(crowd, turn);
 
     // After movement, so new arrivals start at the centre
@@ -670,6 +719,7 @@
     getSide: getSide,
     getOccupancy: getOccupancy,
     update: update,
+    moveJumpers: moveJumpers, // For jumps under way while update() is held
     getTotalMass: getTotalMass,
     getCenterOfMass: getCenterOfMass
   };

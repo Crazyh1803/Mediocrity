@@ -101,7 +101,7 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
-    DESPAWN_MARGIN: 0.08, // Distance past either beam end before removal
+    DESPAWN_MARGIN: 0.08, // Commuter fade distance in the renderer; nobody is removed
 
     // Sides: x < PLANK_LEFT_X is left of the plank, x > PLANK_RIGHT_X is right
     // of it, and anything between (edges included) is on the plank
@@ -125,8 +125,8 @@
     PLANK_STAY_MIN_SEC: 2.0,
     PLANK_STAY_MAX_SEC: 6.0,
 
-    // Chance (0 to 1) that a member who stopped on the plank jumps off when its
-    // stop ends, instead of walking on
+    // Chance (0 to 1) of jumping off rather than staying on: for a commuter at a
+    // plank end, and for a crosser when its stop on the plank ends
     JUMP_CHANCE: 0.3,
     JUMP_UP_SPEED: 0.7 // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
   };

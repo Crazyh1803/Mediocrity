@@ -116,36 +116,10 @@ test('a walking figure that starts past an end walks onto the beam', () => {
   assert.equal(figure.offBeam, false);
 });
 
-test('leaving figures despawn only once past the margin', () => {
-  for (const side of [-1, 1]) {
-    const crowd = steadyCrowd();
-    const figure = Crowd.spawn(crowd, { x: 0.99 * side, direction: side, speed: 0.01, state: LEAVING });
-    Crowd.update(crowd, 2);
-    assert.equal(figure.offBeam, true);
-    assert.equal(figure.direction, side);
-    assert.equal(crowd.figures.length, 1);
-    assert.equal(Crowd.getTotalMass(crowd), 0);
-
-    Crowd.update(crowd, SETTINGS.DESPAWN_MARGIN / 0.01);
-    assert.equal(crowd.figures.length, 0);
-  }
-});
-
-test('despawning one figure does not skip the others', () => {
-  const crowd = steadyCrowd();
-  const stays = Crowd.spawn(crowd, { x: 0, direction: 1, speed: 0.1 });
-  Crowd.spawn(crowd, { x: 1.07, direction: 1, speed: 0.1, state: LEAVING });
-  const figures = crowd.figures;
-  Crowd.update(crowd, 1);
-  assert.equal(crowd.figures, figures);
-  // Array.from: strict deepEqual rejects arrays made inside the vm context
-  assert.deepEqual(Array.from(figures, (f) => f.id), [stays.id]);
-  near(stays.x, 0.1);
-});
-
 const STEP = Config.LOOP.FIXED_DT;
 
-// Steps the crowd and records every figure as it first appears
+// Steps the crowd and records every figure as it first appears, then takes it
+// off the plank so that every wave has room to arrive at full size
 function runWaves(crowd, seconds) {
   const seen = new Set();
   const arrivals = [];
@@ -157,6 +131,7 @@ function runWaves(crowd, seconds) {
         arrivals.push({ time: i * STEP, ...figure });
       }
     }
+    crowd.figures.length = 0;
   }
   return arrivals;
 }
@@ -175,7 +150,7 @@ function groupWaves(arrivals) {
   return waves;
 }
 
-test('commute waves arrive on schedule, staggered, all heading one way', () => {
+test('commute waves arrive on schedule, staggered, heading to alternate ends', () => {
   const crowd = Crowd.createCrowd({ rng: seeded(11) });
   const waves = groupWaves(runWaves(crowd, 600));
   // The run may cut the final wave short
@@ -188,7 +163,7 @@ test('commute waves arrive on schedule, staggered, all heading one way', () => {
 
   waves.forEach((wave, index) => {
     assert.ok(wave.length >= SETTINGS.WAVE_SIZE_MIN && wave.length <= SETTINGS.WAVE_SIZE_MAX);
-    assert.equal(new Set(wave.map((f) => f.direction)).size, 1);
+    wave.slice(1).forEach((f, i) => assert.equal(f.direction, -wave[i].direction));
     assert.ok(new Set(wave.map((f) => f.speedJitter)).size > 1);
 
     wave.forEach((figure, i) => {
@@ -211,19 +186,6 @@ test('commute waves arrive on schedule, staggered, all heading one way', () => {
 
   assert.deepEqual(new Set(waves.map((w) => w[0].direction)), new Set([-1, 1]));
   assert.ok(new Set(waves.map((w) => w.length)).size > 1);
-});
-
-test('commuters are removed after walking off the beam', () => {
-  const crowd = Crowd.createCrowd({ rng: seeded(3) });
-  const arrivals = runWaves(crowd, 300);
-  const slowest = SETTINGS.CASUAL_WALK_SPEED * (1 - SETTINGS.SPEED_JITTER);
-  const longestWalk = (Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN) / slowest;
-  const alive = new Set(crowd.figures.map((f) => f.id));
-
-  const old = arrivals.filter((f) => 300 - f.time > longestWalk + STEP);
-  assert.ok(old.length > 0);
-  assert.ok(old.every((f) => !alive.has(f.id)));
-  assert.ok(crowd.figures.every((f) => Math.abs(f.x) <= Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN));
 });
 
 test('one long step starts at most one wave', () => {
@@ -267,13 +229,11 @@ test('the side follows x, with both plank edges counting as the plank', () => {
   }
 });
 
-test('the side updates as a figure walks onto and off the plank', () => {
+test('the side updates as a figure walks onto the plank', () => {
   const crowd = steadyCrowd();
   const arriving = Crowd.spawn(crowd, { x: -1.05, direction: 1, speed: 0.1 });
-  const departing = Crowd.spawn(crowd, { x: 0.99, direction: 1, speed: 0.03, state: LEAVING });
   Crowd.update(crowd, 1);
   assert.equal(arriving.side, Crowd.SIDES.PLANK);
-  assert.equal(departing.side, Crowd.SIDES.RIGHT);
 });
 
 test('populateSides places idle figures on both sides, which stay and weigh nothing', () => {
@@ -422,7 +382,7 @@ test('crossers on opposite sides take turns', () => {
   }
 });
 
-test('nobody sets off while a commuter is out, and a due wave waits for crossers', () => {
+test('nobody sets off while a commuter is out, and a due wave waits for crossers', () => withJumpChance(1, () => {
   const { IDLE, CROSSING } = Crowd.STATES;
   const crowd = steadyCrowd();
   crowd.timeToNextWave = 1000;
@@ -431,7 +391,7 @@ test('nobody sets off while a commuter is out, and a due wave waits for crossers
 
   Crowd.update(crowd, STEP);
   assert.equal(figure.state, IDLE);
-  for (let i = 0; crowd.figures.includes(commuter); i++) {
+  for (let i = 0; commuter.state !== STANDING; i++) {
     assert.ok(i < 10, 'commuter never left');
     Crowd.update(crowd, 1);
   }
@@ -441,24 +401,24 @@ test('nobody sets off while a commuter is out, and a due wave waits for crossers
   crowd.timeToNextWave = 0;
   for (let i = 0; figure.state === CROSSING; i++) {
     assert.ok(i < 40, 'never arrived');
-    assert.equal(crowd.figures.length, 1);
+    assert.equal(crowd.figures.length, 2);
     assert.equal(crowd.pending.length, 0);
     Crowd.update(crowd, 1);
   }
-  assert.ok(crowd.figures.length + crowd.pending.length > 1, 'the held wave started');
-});
+  assert.ok(crowd.figures.length + crowd.pending.length > 2, 'the held wave started');
+}));
 
+// Crossings only: commuters stay on the plank as walkers, which blocks crossing
 function runLong(seeds) {
   const { CROSSING } = Crowd.STATES;
   for (const seed of seeds) {
     const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+    crowd.timeToNextWave = 1e9;
     const members = Array.from(crowd.figures);
     const arrivals = { left: 0, right: 0 };
     const crossed = new Set();
     let lastArrival = 0;
-    let lastWave = 0;
     let most = 0;
-    let previousId = crowd.nextId;
 
     for (let i = 1; i <= Math.round(1800 / STEP); i++) {
       // On the way: walking across, or stopped on the plank
@@ -476,12 +436,7 @@ function runLong(seeds) {
           lastArrival = time;
         }
       }
-      if (crowd.nextId !== previousId) {
-        previousId = crowd.nextId;
-        lastWave = time;
-      }
       assert.ok(time - lastArrival < 150, 'seed ' + seed + ': crossings stopped at ' + time);
-      assert.ok(time - lastWave < 150, 'seed ' + seed + ': waves stopped at ' + time);
     }
 
     assert.ok(arrivals.left > 0 && arrivals.right > 0);
@@ -491,8 +446,27 @@ function runLong(seeds) {
   }
 }
 
-test('over a long run crossers never overlap, and crossings and waves both continue', () => {
+test('over a long run crossers never overlap, and crossings continue', () => {
   runLong([1, 2, 3, 4, 5]);
+});
+
+test('with both front spots taken, one side steps back and crossing resumes', () => {
+  const { IDLE, CROSSING } = Crowd.STATES;
+  for (const from of [-1, 1]) {
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1e6;
+    const first = ready(crowd, from, 1);
+    const other = ready(crowd, -from, 1);
+    other.restTime = 1000;
+
+    for (let i = 0; first.state !== CROSSING; i++) {
+      assert.ok(i * STEP < 10, 'deadlocked');
+      Crowd.update(crowd, STEP);
+      assertApart([first, other], i * STEP);
+    }
+    assert.equal(other.state, IDLE);
+    assert.ok(Math.abs(other.x) >= SETTINGS.PLANK_RIGHT_X + 2 * SPACING - 1e-9);
+  }
 });
 
 test('the same holds when every stopped member tries to jump', () => {
@@ -929,6 +903,7 @@ test('over long runs every jump lands on the side of the nearer end', () => with
 
   for (const seed of [1, 2, 3, 4, 5]) {
     const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+    crowd.timeToNextWave = 1e9;
     const members = Array.from(crowd.figures);
     const flights = new Map(); // figure -> { side, x } expected on landing
 
@@ -997,41 +972,106 @@ test('the lowest and highest rng values give the limits of both ranges', () => {
   }
 });
 
-test('every member of a wave walks to the same end and is removed there', () => {
-  const ends = new Set();
-  for (let seed = 1; seed <= 12; seed++) {
-    const crowd = Crowd.createCrowd({ rng: seeded(seed) });
-    // Step until the whole first wave is on the beam
-    for (let i = 0; crowd.figures.length === 0 || crowd.pending.length > 0; i++) {
-      assert.ok(i * STEP < 22, 'no complete wave');
-      Crowd.update(crowd, STEP);
-    }
-    const wave = Array.from(crowd.figures);
-    const end = wave[0].direction;
-    ends.add(end);
-    assert.ok(wave.length >= 4 && wave.length <= 7);
+// -----------------------------------------------------------------------------
+// Staying on the plank
+// -----------------------------------------------------------------------------
+test('walkers and commuters reach both edges and never walk past them', () => withJumpChance(0, () => {
+  for (const state of [WALKING, LEAVING]) {
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1e9;
+    const figures = [-1, 1].map((direction) => Crowd.spawn(crowd, { x: 0, direction, state }));
+    const reach = new Map(figures.map((f) => [f, { min: 0, max: 0 }]));
 
-    const lastX = new Map(wave.map((f) => [f, f.x]));
-    for (let i = 0; wave.some((f) => crowd.figures.includes(f)); i++) {
-      assert.ok(i * STEP < 20, 'wave never left');
+    for (let i = 0; i < Math.round(60 / STEP); i++) {
       Crowd.update(crowd, STEP);
-      for (const figure of wave) {
-        if (crowd.figures.includes(figure)) {
-          assert.equal(figure.direction, end);
-          assert.ok(figure.x * end > lastX.get(figure) * end, 'moved away from the shared end');
-          lastX.set(figure, figure.x);
-        }
+      assert.equal(crowd.figures.length, 2);
+      for (const figure of figures) {
+        assert.equal(figure.side, Crowd.SIDES.PLANK, state + ' left the plank at ' + figure.x);
+        reach.get(figure).min = Math.min(reach.get(figure).min, figure.x);
+        reach.get(figure).max = Math.max(reach.get(figure).max, figure.x);
       }
     }
 
-    // Last seen within one step of the removal line, beyond the shared end
-    const limit = Config.PHYSICS.BEAM_MAX_X + SETTINGS.DESPAWN_MARGIN;
-    const stride = SETTINGS.CASUAL_WALK_SPEED * (1 + SETTINGS.SPEED_JITTER) * STEP;
-    for (const x of lastX.values()) {
-      assert.ok(x * end <= limit && x * end > limit - stride - 1e-9, 'removed at ' + x);
+    for (const figure of figures) {
+      assert.equal(figure.state, WALKING, 'turned back and carries on');
+      assert.ok(reach.get(figure).max > 0.99, 'reached the right edge');
+      assert.ok(reach.get(figure).min < -0.99, 'reached the left edge');
     }
   }
-  assert.deepEqual(ends, new Set([-1, 1]));
+}));
+
+test('a commuter jumps off either edge, lands on the ground and stays in the scene', () => withJumpChance(1, () => {
+  const { JUMPING } = Crowd.STATES;
+  for (const end of [-1, 1]) {
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1e9;
+    const figure = Crowd.spawn(crowd, { x: 0.95 * end, direction: end, state: LEAVING });
+
+    for (let i = 0; figure.state === LEAVING; i++) {
+      assert.ok(i * STEP < 5, 'never reached the edge');
+      assert.equal(figure.side, Crowd.SIDES.PLANK);
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(figure.state, JUMPING);
+    near(figure.x, end);
+
+    for (let i = 0; figure.state === JUMPING; i++) {
+      assert.ok(i * STEP < 5, 'never landed');
+      Crowd.update(crowd, STEP);
+    }
+    for (let i = 0; i < Math.round(120 / STEP); i++) {
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(crowd.figures.length, 1);
+    assert.equal(crowd.figures[0], figure);
+    assert.equal(figure.state, STANDING);
+    assert.equal(figure.side, end < 0 ? Crowd.SIDES.LEFT : Crowd.SIDES.RIGHT);
+    near(figure.x, end * OUTERMOST);
+    assert.equal(figure.y, Config.PHYSICS.GROUND_Y);
+    assert.equal(Crowd.getTotalMass(crowd), 0);
+  }
+}));
+
+test('a commuter that cannot jump yet turns back instead', () => withJumpChance(1, () => {
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1e9;
+  // Both reach their ends in the same step, and only one may be in the air
+  const [first, second] = [-1, 1].map((end) =>
+    Crowd.spawn(crowd, { x: 0.999 * end, direction: end, state: LEAVING }));
+  Crowd.update(crowd, 0.1);
+
+  assert.equal(first.state, Crowd.STATES.JUMPING);
+  assert.equal(second.state, WALKING);
+  assert.equal(second.direction, -1);
+  assert.equal(second.x, 1);
+}));
+
+test('over long runs nobody vanishes and both ends are occupied', () => {
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const crowd = Crowd.createCrowd({ rng: seeded(seed) });
+    const known = new Set();
+    const visited = new Set();
+
+    for (let i = 0; i < Math.round(600 / STEP); i++) {
+      Crowd.update(crowd, STEP);
+      crowd.figures.forEach((f) => known.add(f));
+      assert.equal(crowd.figures.length, known.size, 'seed ' + seed + ': someone vanished');
+      let onPlank = 0;
+      for (const figure of crowd.figures) {
+        if (figure.state === WALKING || figure.state === LEAVING) {
+          onPlank++;
+          assert.equal(figure.side, Crowd.SIDES.PLANK, 'seed ' + seed + ' walked off at ' + figure.x);
+        } else {
+          assert.ok(Math.abs(figure.x) <= OUTERMOST + 1e-9, 'seed ' + seed + ' out of play ' + figure.x);
+        }
+        if (Math.abs(figure.x) > 0.99) {
+          visited.add(Math.sign(figure.x));
+        }
+      }
+      assert.ok(onPlank <= SETTINGS.WAVE_SIZE_MAX, 'seed ' + seed + ': ' + onPlank + ' on the plank');
+    }
+    assert.deepEqual([...visited].sort(), [-1, 1]);
+  }
 });
 
 // -----------------------------------------------------------------------------
@@ -1059,7 +1099,7 @@ test('a silhouette shifts the centre of gravity and tilts the beam in the physic
   }
 });
 
-test('a commute wave carries the centre of gravity toward its end', () => {
+test('a commute wave spreads to both ends without tipping the beam', () => {
   const crowd = Crowd.createCrowd({ rng: seeded(11) });
   const world = Physics.createWorld(Config);
   const tick = () => {
@@ -1072,16 +1112,10 @@ test('a commute wave carries the centre of gravity toward its end', () => {
     assert.ok(i * STEP < 22, 'no complete wave');
     tick();
   }
-  const end = crowd.figures[0].direction;
-  const before = Physics.computeTorque(world, crowd).centerOfGravity;
-  assert.ok(before * end > 0);
-
-  for (let i = 0; i < Math.round(1 / STEP); i++) {
+  for (let i = 0; i < Math.round(4 / STEP); i++) {
     tick();
+    assert.equal(world.mode, 'active');
   }
-  const after = Physics.computeTorque(world, crowd).centerOfGravity;
-  assert.ok(after * end > before * end, 'centre of gravity kept moving toward the end');
-  assert.ok(world.crowdTorque * end > 0);
-  assert.ok(world.theta * end > 0, 'beam tips toward the wave');
-  assert.equal(world.mode, 'active');
+  assert.ok(crowd.figures.some((f) => f.x < 0) && crowd.figures.some((f) => f.x > 0));
+  assert.ok(Math.abs(world.theta) < Config.PHYSICS.TIPPING_POINT_RAD);
 });
