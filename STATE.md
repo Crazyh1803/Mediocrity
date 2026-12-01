@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing, plank-side crowd (crossing, occupancy limit, jumping, hangout, poses), item hop/lean and tests are done in code; overachiever and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called). Design choices are in `decisions.md`. All 6 suites (131 tests) last passed before the pose drawing change; pose drawing, idle movement, item hop/lean, their tests and the later gesture/pose soak, timeout and hop landing tests (end of `tests/crowd.test.js`) have not been run.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written, with player-facing Slacker/Overachiever drift labels removed. From Milestone 2, commute waves, crowd physics, silhouette drawing (poses and idle movement), plank-side crowd (crossing, occupancy limit, jumping, hangouts, poses), plank item hop/lean and tests are done in code; overachiever figure and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called). Design choices are in `decisions.md`. All 6 suites (131 tests) last passed before the pose drawing change; pose/idle drawing, item hop/lean and the new tests in `tests/crowd.test.js`, `main.test.js` and `renderer.test.js` have not been run.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `main.js`; no modules, no `fetch()`).
@@ -11,7 +11,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Deterministic 2D seesaw physics (`js/physics.js`): normalized beam `[-1, 1]`, torque simulation with tuned heavy oiled-wood damping (`zeta ~= 0.89`), 3 Everyday Desk tiers (`1.5`, `3.5`, `6.5`), falling drops, zone detection (`4.5 deg` / `18 deg`), Golden Mean playtime clock, and 2-phase Soft Reset.
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
 - Desktop & touch drop controls (`js/input.js`): horizontal mouse hover ghost preview + alignment guide, Left-Click drop, mouse wheel & `1`/`2`/`3` weight-tier switching, mobile touch-and-drag with lift-to-drop isolated from HUD dock taps, and `240 ms` drop debouncing.
-- Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6).
+- Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Written, not yet verified
 - Crowd model (`js/crowd.js`, Milestone 2): `Mediocrity.Crowd` spawn/update/total mass/centre of mass, tuned by `Config.CROWD`, injectable RNG; `walking` reverses at beam ends; `leaving` stops at its end, then jumps off (`JUMP_CHANCE`) and stands on the ground, or turns back as `walking`. `update()` removes nobody. It also runs commute waves (4-7 `leaving` figures every 12-18 s from the centre, alternating ends, topping the plank up to at most `WAVE_SIZE_MAX` walkers/commuters). Soft reset slides off only figures on the plank; ground and airborne ones carry over. Tests (`node tests/crowd.test.js`) cover the model, wave size/interval/exit end, mass `1.0` and the centre-of-gravity shift in `Physics.step`.
@@ -28,7 +28,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Crowd, not started: overachiever (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
+- Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
 
 ## Next
@@ -47,6 +47,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #202 Plan 196, step 6: Update project notes: gemini, done; decisions.md
 - #201 Plan 196, step 5: Gestures and pose tests: claude_code, done; tests/crowd.test.js
 - #200 Plan 196, step 4: Crowd interaction with plank objects: claude_code, done; js/config.js, js/crowd.js, js/main.js +4 more
 - #199 Plan 196, step 3: Draw poses and idle movements: claude_code, done; js/config.js, js/renderer.js, tests/renderer.test.js
@@ -54,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #197 Plan 196, step 1: Remove overachiever and slacker texts: claude_code, done; js/data.js, js/hud.js, notes/ui_copy.md
 - #196 Plan: In Plans #181 and #193 we discussed how the living crowd wou: claude_code, done
 - #195 Plan 193, step 2: Independent review: gemini, done
-- #194 Plan 193, step 1: Keep crowd on both sides of the plank: claude_code, done; decisions.md, js/config.js, js/crowd.js +4 more
