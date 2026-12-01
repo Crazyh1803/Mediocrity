@@ -5,7 +5,7 @@
     "model": "haiku",
     "run_id": 193
   },
-  "status": "running",
+  "status": "done",
   "created_at": "2026-12-01T05:49:59+00:00",
   "last_run_id": 195,
   "steps": [
@@ -42,7 +42,7 @@
       "hint": "",
       "final": true,
       "agent": "",
-      "status": "running",
+      "status": "done",
       "run_id": 195
     }
   ],
