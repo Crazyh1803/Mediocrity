@@ -1,0 +1,49 @@
+{
+  "description": "the living crowd should inhabit both sides of the plank, occupy it and move in between the two.  some can jump off the side, some stay. This was supposed to be fixed in the last plan.  They are just walking off the side and disappearing, and only on one side.",
+  "planned_by": {
+    "agent": "claude_code",
+    "model": "haiku",
+    "run_id": 193
+  },
+  "status": "draft",
+  "created_at": "2026-12-01T05:49:59+00:00",
+  "last_run_id": null,
+  "steps": [
+    {
+      "number": 1,
+      "title": "Keep crowd on both sides of the plank",
+      "worker": "agent",
+      "input": "Fix the living crowd so it stays on the plank and never walks off either side. Some members may jump off the side, but only deliberately, and they must land and stay in the playable area. Walkers that reach a plank edge should turn back, jump, or stop, depending on their behaviour. None should silently vanish. The crowd must be able to occupy both sides of the plank and move between them. Look at js/crowd.js and js/physics.js first, since the earlier fix apparently did not cover the edge case on the other side. Find the cause of the one-sided disappearance and fix it at the source, not by hiding the sprites. Constraints: keep the diff minimal, don't change unrelated systems or the save format, add no new dependencies. Done when: the project's tests pass, and a new test or headless check shows agents walking to both edges without leaving the plank, with an explicit jump-off case that lands on the ground and remains in the scene. Report what caused the one-sided loss and how it is verified.",
+      "reason": "Game logic and physics behaviour need an agent to read and change the code.",
+      "after": [],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 2,
+      "title": "Independent review",
+      "worker": "agent",
+      "input": "Review everything this plan built, as a reviewer who wrote none of it. Check that it works, matches what each step asked for, and has no bugs. List each problem as HIGH, MED or LOW with the file and line. Do not change any files.",
+      "reason": "every plan is reviewed by an agent that did none of it",
+      "after": [
+        1
+      ],
+      "file": null,
+      "task_type": "review",
+      "verdict": "ok",
+      "note": "added by the hub: an agent that worked on none of this plan's steps reviews it",
+      "hint": "",
+      "final": true,
+      "agent": "",
+      "status": "pending",
+      "run_id": null
+    }
+  ]
+}
