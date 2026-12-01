@@ -1313,9 +1313,11 @@
     }
     var h = getFigureHeight(layout);
     var theta = typeof physics.theta === 'number' ? physics.theta : 0;
-    var place = getCrowdPlacement(carrier, layout, theta, h);
+    var place = getCrowdPlacement(carrier, layout, theta, h, physics);
     var size = r * CARRIED_ITEM_SCALE;
     ctx.save();
+    // Fades away with its carrier as it walks off the plank
+    ctx.globalAlpha = smoothstep(typeof carrier.alpha === 'number' ? clamp(carrier.alpha, 0, 1) : 1);
     ctx.translate(place.x, place.y);
     ctx.rotate(place.rotation);
     // Resting on the raised hands, just above the head
@@ -1486,8 +1488,8 @@
 
   // ---------------------------------------------------------------------------
   // Crowd Silhouettes (figures in physics.crowd)
-  // Origin (0, 0) is between the feet: on the wooden beam surface, on the ground
-  // beside the plank, or in mid-air during a jump.
+  // Origin (0, 0) is between the feet: on the wooden beam surface (raised by
+  // a hop, or up on or in an item), or in mid-air during a jump off the plank.
   // ---------------------------------------------------------------------------
   var LEG_SWING_RAD = 0.5;
   // Carried and set-down items are drawn smaller than on the plank, so a
@@ -1495,14 +1497,313 @@
   var CARRIED_ITEM_SCALE = 0.6;
 
   // Draw order, back to front
-  var CROWD_LAYER = { GROUND: 0, PLANK: 1, AIR: 2 };
-
-  // States in which a figure past a plank end stands on the ground. Commuters
-  // ('walking', 'leaving') and soft-reset sliders stay in line with the beam.
-  var GROUNDED_STATES = ['idle', 'strolling', 'standing', 'posing', 'talking'];
+  var CROWD_LAYER = { PLANK: 1, AIR: 2 };
 
   // No idle movement: walkers, jumpers and soft-reset sliders
   var NO_MOTION = { sway: 0, bob: 0, arm: 0, look: 0, nod: 0 };
+
+  // Keyframed figures for activities. Each joint is [x, y] in figure heights
+  // from between the feet, facing +x, y up negative: hip, knees and feet
+  // (k1/f1 front leg), shoulder, elbows and hands (e1/h1 front arm), head.
+  // tip: optional sword tip, held in h1
+  function rig(hip, k1, f1, k2, f2, sh, e1, h1, e2, h2, head, tip) {
+    var joints = { hip: hip, k1: k1, f1: f1, k2: k2, f2: f2, sh: sh, e1: e1, h1: h1, e2: e2, h2: h2, head: head };
+    if (tip) {
+      joints.tip = tip;
+    }
+    return joints;
+  }
+
+  var FIGURE_RIGS = {
+    yoga: [
+      // Tree: on one leg, the other foot at the knee, palms together overhead
+      rig([0, -0.40], [0, -0.22], [0, -0.05], [0.17, -0.28], [0.02, -0.27],
+        [0, -0.62], [0.08, -0.76], [0.01, -0.98], [-0.08, -0.76], [-0.01, -0.98], [0, -0.84]),
+      // Warrior: wide lunge, arms out level
+      rig([0, -0.31], [0.17, -0.20], [0.22, -0.05], [-0.12, -0.18], [-0.25, -0.05],
+        [0, -0.53], [0.145, -0.53], [0.29, -0.53], [-0.145, -0.53], [-0.29, -0.53], [0.01, -0.75]),
+      // Downward dog: hands and feet on the deck, hips high
+      rig([-0.04, -0.40], [-0.12, -0.22], [-0.20, -0.05], [-0.10, -0.22], [-0.17, -0.05],
+        [0.13, -0.24], [0.20, -0.15], [0.27, -0.05], [0.19, -0.14], [0.25, -0.05], [0.20, -0.17])
+    ],
+    // Butterfly: seated, knees out to the sides, soles together, hands on knees
+    meditate: rig([0, -0.08], [0.17, -0.10], [0.02, -0.05], [-0.17, -0.10], [-0.02, -0.05],
+      [0, -0.31], [0.12, -0.20], [0.15, -0.10], [-0.12, -0.20], [-0.15, -0.10], [0, -0.53]),
+    dance: [
+      rig([0.03, -0.40], [0.05, -0.22], [0.08, -0.05], [-0.02, -0.22], [-0.06, -0.05],
+        [0.01, -0.62], [0.10, -0.73], [0.17, -0.85], [-0.09, -0.73], [-0.16, -0.85], [0.01, -0.84]),
+      rig([0, -0.40], [0.03, -0.22], [0.02, -0.05], [0.12, -0.30], [0.09, -0.15],
+        [0, -0.62], [0.13, -0.58], [0.16, -0.70], [-0.13, -0.58], [-0.16, -0.46], [0, -0.84]),
+      rig([-0.03, -0.39], [0.06, -0.21], [0.10, -0.05], [-0.06, -0.21], [-0.10, -0.05],
+        [-0.02, -0.61], [0.08, -0.72], [0.15, -0.85], [-0.10, -0.52], [-0.04, -0.44], [-0.02, -0.83]),
+      rig([0, -0.35], [0.08, -0.19], [0.08, -0.05], [-0.08, -0.19], [-0.08, -0.05],
+        [0.02, -0.57], [0.12, -0.47], [0.20, -0.42], [-0.08, -0.47], [-0.12, -0.37], [0.03, -0.79])
+    ],
+    spar: {
+      guard: rig([0, -0.36], [0.12, -0.20], [0.15, -0.05], [-0.07, -0.20], [-0.14, -0.05],
+        [0.02, -0.58], [0.12, -0.50], [0.21, -0.52], [-0.08, -0.64], [-0.05, -0.76], [0.03, -0.80],
+        [0.50, -0.70]),
+      lunge: rig([0.10, -0.28], [0.27, -0.18], [0.32, -0.05], [-0.03, -0.17], [-0.17, -0.05],
+        [0.16, -0.48], [0.29, -0.48], [0.43, -0.48], [0.04, -0.58], [-0.06, -0.66], [0.20, -0.69],
+        [0.80, -0.49]),
+      parry: rig([-0.02, -0.37], [0.10, -0.20], [0.13, -0.05], [-0.10, -0.20], [-0.16, -0.05],
+        [-0.02, -0.59], [0.08, -0.55], [0.14, -0.64], [-0.10, -0.64], [-0.07, -0.76], [-0.03, -0.81],
+        [0.20, -1.00])
+    },
+    // Holding a sticky note up to read, head bowed over it
+    read: rig([0, -0.40], [0.03, -0.22], [0.06, -0.05], [-0.03, -0.22], [-0.06, -0.05],
+      [0.04, -0.61], [0.11, -0.52], [0.17, -0.58], [0.08, -0.52], [0.15, -0.60], [0.09, -0.80]),
+    // Swimming in a mug: only the top half shows above the rim; the arms
+    // turn over in a crawl (see getSwimRig)
+    swim: rig([0, -0.40], [0.03, -0.22], [0.06, -0.05], [-0.03, -0.22], [-0.06, -0.05],
+      [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.12, -0.81])
+  };
+
+  var SWIM_ARM = 0.27; // Arm length while swimming, in figure heights
+
+  function lerpRig(a, b, t) {
+    if (t <= 0) {
+      return a;
+    }
+    if (t >= 1) {
+      return b;
+    }
+    var out = {};
+    Object.keys(a).forEach(function (key) {
+      var to = b[key] || a[key];
+      out[key] = [lerp(a[key][0], to[0], t), lerp(a[key][1], to[1], t)];
+    });
+    return out;
+  }
+
+  function shiftRig(r, dx, dy) {
+    var out = {};
+    Object.keys(r).forEach(function (key) {
+      out[key] = [r[key][0] + dx, r[key][1] + dy];
+    });
+    return out;
+  }
+
+  // 0 outside [start, start + width], rising to 1 and back inside it
+  function pulse(p, start, width) {
+    var s = (p - start) / width;
+    return s > 0 && s < 1 ? Math.sin(s * Math.PI) : 0;
+  }
+
+  // Yoga: hold each pose, then flow into the next
+  function getYogaRig(seed, elapsed) {
+    var cfg = Config.CROWD.ACTIVITY_MOTION;
+    var frames = FIGURE_RIGS.yoga;
+    var segment = cfg.YOGA_HOLD_SEC + cfg.YOGA_BLEND_SEC;
+    var t = elapsed + hashUnit(seed + 0.13) * segment * frames.length;
+    var k = Math.floor(t / segment) % frames.length;
+    var local = t - Math.floor(t / segment) * segment;
+    var w = local < cfg.YOGA_HOLD_SEC ? 0 : smoothstep((local - cfg.YOGA_HOLD_SEC) / cfg.YOGA_BLEND_SEC);
+    return lerpRig(frames[k], frames[(k + 1) % frames.length], w);
+  }
+
+  // Meditating: still, breathing slowly
+  function getMeditateRig(seed, elapsed) {
+    var cfg = Config.CROWD.ACTIVITY_MOTION;
+    var breath = Math.sin((elapsed / cfg.BREATH_SEC + hashUnit(seed + 0.29)) * Math.PI * 2) * 0.015;
+    var r = FIGURE_RIGS.meditate;
+    var out = shiftRig(r, 0, 0);
+    ['sh', 'e1', 'e2', 'head'].forEach(function (key) {
+      out[key] = [r[key][0], r[key][1] - breath];
+    });
+    return out;
+  }
+
+  // Dancing: a move per beat, snapping to the next near the end of each, with
+  // a bounce on the beat
+  function getDanceRig(seed, elapsed) {
+    var beat = Config.CROWD.ACTIVITY_MOTION.DANCE_BEAT_SEC;
+    var frames = FIGURE_RIGS.dance;
+    var t = elapsed / beat + hashUnit(seed + 0.37) * frames.length;
+    var step = Math.floor(t);
+    var order = Math.floor(hashUnit(seed + 0.41) * 3) + 1; // Each dancer has its own routine
+    var k = (step * order) % frames.length;
+    var next = ((step + 1) * order) % frames.length;
+    var f = t - step;
+    var bounce = -Math.abs(Math.sin(f * Math.PI)) * 0.03;
+    return shiftRig(lerpRig(frames[k], frames[next], smoothstep((f - 0.6) / 0.4)), 0, bounce);
+  }
+
+  // Sword fighting: on guard, then each in turn lunges while the other
+  // parries, the pair shuffling to and fro together. pairSeed and lead keep
+  // both partners in step. Returns { rig, shift } (shift in figure heights,
+  // along the beam, not mirrored)
+  function getSparRig(pairSeed, lead, ready, elapsed) {
+    var cfg = Config.CROWD.ACTIVITY_MOTION;
+    var poses = FIGURE_RIGS.spar;
+    if (!ready) {
+      return { rig: poses.guard, shift: 0 };
+    }
+    var t = elapsed / cfg.SPAR_CYCLE_SEC + hashUnit(pairSeed + 0.53);
+    var p = t - Math.floor(t);
+    var attack = pulse(p, lead ? 0.12 : 0.6, 0.28);
+    var defend = pulse(p, lead ? 0.6 : 0.12, 0.28);
+    var body = lerpRig(lerpRig(poses.guard, poses.lunge, attack), poses.parry, defend);
+    return { rig: body, shift: Math.sin(p * Math.PI * 2) * cfg.SPAR_SHUFFLE };
+  }
+
+  // Swimming: both arms turn over around the shoulder, half a turn apart
+  function getSwimRig(seed, elapsed) {
+    var cfg = Config.CROWD.ACTIVITY_MOTION;
+    var base = FIGURE_RIGS.swim;
+    var angle = (elapsed / cfg.SWIM_STROKE_SEC + hashUnit(seed + 0.61)) * Math.PI * 2;
+    var sh = base.sh;
+    function arm(a) {
+      var hand = [sh[0] + Math.sin(a) * SWIM_ARM, sh[1] - Math.cos(a) * SWIM_ARM];
+      return { elbow: [lerp(sh[0], hand[0], 0.5), lerp(sh[1], hand[1], 0.5) - 0.02], hand: hand };
+    }
+    var front = arm(angle);
+    var back = arm(angle + Math.PI);
+    var out = shiftRig(base, 0, Math.sin(angle * 2) * 0.012);
+    out.e1 = [front.elbow[0], front.elbow[1] + out.sh[1] - sh[1]];
+    out.h1 = [front.hand[0], front.hand[1] + out.sh[1] - sh[1]];
+    out.e2 = [back.elbow[0], back.elbow[1] + out.sh[1] - sh[1]];
+    out.h2 = [back.hand[0], back.hand[1] + out.sh[1] - sh[1]];
+    return out;
+  }
+
+  // The keyframed figure for what a figure is doing, or null for the plain
+  // pose-and-swing figure. Also returns a shift along the beam
+  function getActivityRig(person, seed, elapsed) {
+    if (person.state === 'posing') {
+      if (person.pose === 'yoga') {
+        return { rig: getYogaRig(seed, elapsed), shift: 0 };
+      }
+      if (person.pose === 'meditate') {
+        return { rig: getMeditateRig(seed, elapsed), shift: 0 };
+      }
+      if (person.pose === 'dance') {
+        return { rig: getDanceRig(seed, elapsed), shift: 0 };
+      }
+    }
+    if (person.state === 'sparring' && person.spar) {
+      var pairSeed = Math.min(person.id || 0, person.spar.partnerId || 0);
+      return getSparRig(pairSeed, Boolean(person.spar.lead), Boolean(person.spar.ready), elapsed);
+    }
+    if (person.state === 'using' && person.use) {
+      if (person.use.kind === 'swim') {
+        return { rig: getSwimRig(seed, elapsed), shift: 0 };
+      }
+      if (person.use.kind === 'read') {
+        return { rig: FIGURE_RIGS.read, shift: 0 };
+      }
+    }
+    return null;
+  }
+
+  // Draw a keyframed figure (see FIGURE_RIGS), h px tall, mirrored to face
+  // facing (-1 | 1)
+  function drawRig(ctx, h, joints, facing) {
+    function at(key) {
+      return [joints[key][0] * h * facing, joints[key][1] * h];
+    }
+    function path(keys) {
+      var start = at(keys[0]);
+      ctx.moveTo(start[0], start[1]);
+      for (var i = 1; i < keys.length; i++) {
+        var p = at(keys[i]);
+        ctx.lineTo(p[0], p[1]);
+      }
+    }
+    ctx.lineWidth = Math.max(1.6, h * 0.11);
+    ctx.beginPath();
+    path(['f1', 'k1', 'hip', 'k2', 'f2']);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(1.3, h * 0.085);
+    ctx.beginPath();
+    path(['h1', 'e1', 'sh', 'e2', 'h2']);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(2.4, h * 0.19);
+    ctx.beginPath();
+    path(['hip', 'sh']);
+    ctx.stroke();
+
+    var head = at('head');
+    ctx.beginPath();
+    ctx.arc(head[0], head[1], h * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (joints.tip) {
+      var hand = at('h1');
+      var tip = at('tip');
+      var len = Math.hypot(tip[0] - hand[0], tip[1] - hand[1]) || 1;
+      var nx = -(tip[1] - hand[1]) / len;
+      var ny = (tip[0] - hand[0]) / len;
+      var guard = h * 0.07;
+      ctx.lineWidth = Math.max(1, h * 0.035);
+      ctx.beginPath();
+      ctx.moveTo(hand[0], hand[1]);
+      ctx.lineTo(tip[0], tip[1]);
+      ctx.moveTo(hand[0] + nx * guard, hand[1] + ny * guard);
+      ctx.lineTo(hand[0] - nx * guard, hand[1] - ny * guard);
+      ctx.stroke();
+    }
+  }
+
+  // Height in px of a figure's feet above the deck while it uses an item:
+  // shoulders just above the rim of a mug it swims in, seated on top of a
+  // book. 0 for other uses, or if the item is not on the plank
+  function getUseLiftPx(use, physics, layout, h) {
+    if (!use || !physics || !physics.objects) {
+      return 0;
+    }
+    var obj = null;
+    for (var i = 0; i < physics.objects.length; i++) {
+      if (physics.objects[i] && physics.objects[i].id === use.objectId) {
+        obj = physics.objects[i];
+      }
+    }
+    if (!obj || (obj.state !== 'resting' && obj.state !== 'sliding')) {
+      return 0;
+    }
+    var r = getTierRadiusPx(obj.tier, obj, layout);
+    if (use.kind === 'swim') {
+      return Math.max(0, r * 1.97 - h * 0.53); // Rim: see drawCeramicCoffeeMug
+    }
+    if (use.kind === 'sit-on') {
+      return r * 0.98; // Top cover: see drawThickHardcoverManual
+    }
+    return 0;
+  }
+
+  // Height in px of a figure's feet above the deck: hopping, or using an item
+  function getLiftPx(person, physics, layout, h) {
+    if (person.state === 'sliding') {
+      return 0;
+    }
+    var hopLift = (person.lift || 0) * layout.beamHalfLength;
+    if (person.hop) {
+      var u = clamp(typeof person.hop.u === 'number' ? person.hop.u : 0, 0, 1);
+      return (1 - u) * getUseLiftPx(person.hop.fromUse, physics, layout, h) +
+        u * getUseLiftPx(person.hop.toUse, physics, layout, h) + hopLift;
+    }
+    if (person.state === 'using') {
+      return getUseLiftPx(person.use, physics, layout, h);
+    }
+    return hopLift;
+  }
+
+  // Drawn in front of the items: a figure sitting on one, or hopping over or
+  // onto one (but not into or out of a mug, where the rim hides its legs)
+  function isInFrontOfItems(person) {
+    if (person.state === 'using') {
+      return Boolean(person.use) && person.use.kind === 'sit-on';
+    }
+    if (person.hop) {
+      var uses = [person.hop.fromUse, person.hop.toUse];
+      return !uses.some(function (use) {
+        return use && use.kind === 'swim';
+      });
+    }
+    return false;
+  }
 
   function lerp(from, to, t) {
     return from * (1 - t) + to * t; // Exact at both ends
@@ -1541,8 +1842,9 @@
     };
   }
 
-  // Where to draw one figure: { x, y, rotation, layer }
-  function getCrowdPlacement(person, layout, theta, h) {
+  // Where to draw one figure: { x, y, rotation, layer }. physics (optional)
+  // gives the items a figure may be up on or in
+  function getCrowdPlacement(person, layout, theta, h, physics) {
     if (person.state === 'jumping' && person.jump) {
       var arc = person.jump.arc;
       var t = clamp(person.jump.elapsed / arc.duration, 0, 1);
@@ -1564,25 +1866,10 @@
       };
     }
 
-    var onSide = person.side === 'left' || person.side === 'right';
-    if (onSide && GROUNDED_STATES.indexOf(person.state) !== -1) {
-      var edgeX = person.side === 'left' ? Config.CROWD.PLANK_LEFT_X : Config.CROWD.PLANK_RIGHT_X;
-      // Within one spacing of the plank end, a figure is stepping up or down
-      var away = smoothstep(Math.abs(person.x - edgeX) / Config.CROWD.MIN_SPACING);
-      var deck = getObjectScreenPosition({ x: edgeX }, layout, theta);
-      var ground = getGroundPosition(person.x, layout, h);
-
-      return {
-        x: lerp(deck.x, ground.x, away),
-        y: lerp(deck.y, ground.y, away),
-        rotation: theta * (1 - away),
-        layer: CROWD_LAYER.GROUND
-      };
-    }
-
+    // Everyone else is on the deck, or in line with it walking off an end
     var pos = getObjectScreenPosition(person, layout, theta);
-    // A hop over an item: height above the deck, square to the beam
-    var lift = person.state === 'sliding' ? 0 : (person.lift || 0) * layout.beamHalfLength;
+    // A hop, or up on or in an item: height above the deck, square to the beam
+    var lift = getLiftPx(person, physics, layout, h);
     return {
       x: pos.x + Math.sin(theta) * lift,
       y: pos.y - Math.cos(theta) * lift,
@@ -1667,10 +1954,15 @@
     ctx.lineTo(jointX + Math.sin(lower) * segment, jointY + Math.cos(lower) * segment);
   }
 
-  // h is the figure height in px. figure: { swing, pose, facing, motion }, where
-  // swing is the walking leg angle (null to stand still), pose a name from
-  // Config.CROWD.POSE_SHAPES or null, and facing -1 or 1
+  // h is the figure height in px. figure: { swing, pose, facing, motion, rig },
+  // where swing is the walking leg angle (null to stand still), pose a name
+  // from Config.CROWD.POSE_SHAPES or null, facing -1 or 1, and rig (optional)
+  // a keyframed figure (FIGURE_RIGS) drawn instead
   function drawSilhouetteFigure(ctx, h, figure) {
+    if (figure.rig) {
+      drawRig(ctx, h, figure.rig, figure.facing);
+      return;
+    }
     var shapes = Config.CROWD.POSE_SHAPES;
     var swing = figure.swing;
     var walking = swing !== null;
@@ -1751,15 +2043,16 @@
     ctx.fill();
   }
 
-  // elapsed (optional): seconds, drives the idle movement
-  function drawCrowd(ctx, layout, physics, palette, elapsed) {
+  // elapsed (optional): seconds, drives the idle movement and activities.
+  // pass (optional): 'back' draws only the figures behind the items, 'front'
+  // only those in front of them (see isInFrontOfItems); both by default
+  function drawCrowd(ctx, layout, physics, palette, elapsed, pass) {
     if (!physics || !physics.crowd || physics.crowd.length === 0) {
       return;
     }
     var theta = typeof physics.theta === 'number' ? physics.theta : 0;
     var time = typeof elapsed === 'number' ? elapsed : (physics.elapsed || 0);
     var h = getFigureHeight(layout);
-    var despawnMargin = (Config.CROWD && Config.CROWD.DESPAWN_MARGIN) || 0.08;
     // Ground covered by one full leg cycle (two steps)
     var stridePx = 4 * h * 0.38 * Math.sin(LEG_SWING_RAD);
 
@@ -1770,12 +2063,11 @@
       if (!person) {
         continue;
       }
-      var commuting = person.state === 'walking' || person.state === 'leaving';
-      var alpha = typeof person.alpha === 'number' ? clamp(person.alpha, 0, 1) : 1;
-      // Fade out past a beam end instead of standing on thin air until despawn
-      if (commuting && person.offBeam) {
-        alpha *= clamp(1 - (Math.abs(person.x) - 1) / despawnMargin, 0, 1);
+      if (pass && (pass === 'front') !== isInFrontOfItems(person)) {
+        continue;
       }
+      // Newcomers fade in; figures leaving the plank fade out (crowd.js)
+      var alpha = typeof person.alpha === 'number' ? clamp(person.alpha, 0, 1) : 1;
       if (alpha <= 0.01) {
         continue;
       }
@@ -1783,27 +2075,33 @@
       // Phase follows distance walked, so the legs stop whenever the figure does
       var seed = person.id || (i + 1);
       var swing = null;
-      if (commuting || person.state === 'strolling') {
+      var walking = person.state === 'walking' || person.state === 'leaving' || person.state === 'strolling';
+      if (walking) {
         var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(seed);
         swing = Math.sin(cycles * Math.PI * 2) * LEG_SWING_RAD;
       }
       var still = swing === null && person.state !== 'jumping' && person.state !== 'sliding';
       var talking = person.state === 'talking' && Boolean(person.talk);
       var speaking = talking && Boolean(person.talk.speaking);
-      var pose = person.state === 'jumping' ? null : person.pose;
-      var motion = still ? getIdleMotion(seed, time) : NO_MOTION;
+      var pose = person.state === 'jumping' || person.state === 'sliding' ? null : person.pose;
+      var activity = still ? getActivityRig(person, seed, time) : null;
+      var motion = still && !activity ? getIdleMotion(seed, time) : NO_MOTION;
       if (speaking) {
         pose = getTalkPose(seed, time);
       } else if (talking) {
         motion.look = 0; // Listening: eyes on the speaker, nodding
         motion.nod = getNod(seed, time);
+      } else if (person.state === 'using' && person.use) {
+        pose = person.use.kind === 'sit-on' ? 'sitting' : Config.CROWD.LEAN_POSE;
       }
 
       queue.push({
-        place: getCrowdPlacement(person, layout, theta, h),
+        place: getCrowdPlacement(person, layout, theta, h, physics),
         alpha: alpha,
         swing: swing,
         pose: pose,
+        rig: activity ? activity.rig : null,
+        shift: activity ? activity.shift * h : 0,
         facing: person.direction < 0 ? -1 : 1,
         motion: motion,
         carrying: Boolean(person.carry) && person.state !== 'sliding',
@@ -1811,7 +2109,7 @@
       });
     }
 
-    // Back to front: ground, plank, air; within a layer, lower feet are nearer.
+    // Back to front: plank, then air; within a layer, lower feet are nearer.
     // Sorts the queue only: physics.crowd is shared with the crowd model
     queue.sort(function (a, b) {
       return (a.place.layer - b.place.layer) || (a.place.y - b.place.y);
@@ -1823,6 +2121,9 @@
       ctx.globalAlpha = smoothstep(entry.alpha);
       ctx.translate(entry.place.x, entry.place.y);
       ctx.rotate(entry.place.rotation);
+      if (entry.shift) {
+        ctx.translate(entry.shift, 0); // Sword fighters' footwork, along the deck
+      }
       ctx.fillStyle = palette.ink;
       ctx.strokeStyle = palette.ink;
       ctx.lineCap = 'round';
@@ -2094,8 +2395,10 @@
     // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
     drawAimPreview(ctx, layout, safeState, palette);
     drawGroundObjects(ctx, layout, physics, elapsed, palette);
-    drawCrowd(ctx, layout, physics, palette, elapsed);
+    // Swimmers sit behind their mug's rim; sitters on top of a book in front
+    drawCrowd(ctx, layout, physics, palette, elapsed, 'back');
     drawObjects(ctx, layout, physics, elapsed, palette);
+    drawCrowd(ctx, layout, physics, palette, elapsed, 'front');
 
     // 8. Central glowing dotted/dashed amber Golden Mean bracket (#F4C97A)
     drawGoldenMeanBracket(ctx, layout, elapsed, visualState.goldenGlow, palette);

@@ -3,70 +3,69 @@
 
   // Crowd silhouettes. Requires config.js, then physics.js, to be loaded first.
   //
-  // Every figure has a side ('left' of the plank, 'right' of it, or on the
-  // 'plank'), kept in step with its x. offBeam is true for left and right.
-  // Figures may walk past each other; only the spots they stand on are kept
-  // MIN_SPACING apart.
+  // Everybody lives on the plank. A figure's side is 'plank' between the plank
+  // ends (edges included), 'left' or 'right' past them; offBeam is true past
+  // an end, where a figure is only ever leaving, fading out (figure.alpha) and
+  // then removed. Figures may walk past each other; only the spots they stand
+  // on are kept MIN_SPACING apart.
   //
   // States:
-  //   walking   - moves, turns around at either plank end (only made by spawn)
-  //   leaving   - a commuter: walks from the beam centre to its plank end, then
-  //               steps down to a free ground spot and stays as a resident,
-  //               jumps down to one (JUMP_CHANCE), or walks on and out of the
-  //               scene (PASS_THROUGH_CHANCE, figure.passThrough)
+  //   walking   - walks to and fro between the plank ends (only made by spawn)
+  //   strolling - walks to figure.targetX, then does what figure.plan says
   //   idle      - a resident standing still and looking around; after a random
   //               wait it picks its next activity (see Routine)
-  //   strolling - walks to figure.targetX, then does what figure.plan says
-  //   posing    - holds figure.pose for figure.poseTime, then is idle; or leans
-  //               on an item on the plank (figure.lean, see Items)
+  //   posing    - holds figure.pose for figure.poseTime: a still pose from
+  //               POSES, or an animated one from ANIMATED (yoga, meditate,
+  //               dance), then is idle
   //   talking   - in a talk group (figure.talk), facing the others
-  //   on-plank  - stays near the plank centre for a while, then walks on to
-  //               either end (jumping down with chance JUMP_CHANCE)
-  //   jumping   - flies off the plank to the ground, then is idle there
+  //   sparring  - sword fighting a partner (figure.spar)
+  //   using     - using an item (figure.use): leaning on it, swimming in it,
+  //               sitting on it or reading it
+  //   leaving   - walks off its plank end, fading out, and is removed once
+  //               DESPAWN_MARGIN past it
+  //   jumping   - jumps off the plank toward the ground, fading out, and is
+  //               removed on landing
   //   standing  - update() does not move them
   // A figure on the plank weighs on the beam unless it is jumping. Figures in
   // any other state (physics.js sets 'sliding' during a soft reset) are left
   // alone and not counted in the mass readouts.
   //
-  // Commute waves: every WAVE_INTERVAL_* seconds, if the scene holds fewer than
+  // Commute waves: every WAVE_INTERVAL_* seconds, if the plank holds fewer than
   // MAX_FIGURES, WAVE_SIZE_* commuters set off one after another from the beam
-  // centre toward the end with fewer figures. Passing commuters are removed
-  // once DESPAWN_MARGIN past the plank end; nobody else is ever removed here.
+  // centre, fading in. Each walks to a free spot and stays as a resident, or
+  // (PASS_THROUGH_CHANCE) walks on off an end.
   //
-  // Routine: an idle resident on the ground waits ROUTINE_WAIT_* seconds, then
-  // picks by ROUTINE_WEIGHTS: pose, stroll to another spot on its side, gather
-  // a talk group, visit the plank centre, carry an item, or look around. A walk
-  // only starts while at least MIN_STILL others stay put (plus STILL_SLACK for
-  // a random pick); otherwise it poses instead.
+  // Spots: a resident picks the best balanced of SPOT_SAMPLES random free
+  // spots, so the crowd's own weight stays near the fulcrum.
   //
-  // Talk groups (crowd.groups): an anchor stays where it is; 1-2 others on its
-  // side stay put if they are right beside it, or walk to the free spots beside
-  // it. Once two are together the group is talking (gathered): those there face
-  // each other and one speaks (figure.talk.speaking) for TALK_TURN_* seconds
-  // before another takes over; a third joins on arrival. A group whose time is up
-  // keeps going until another group is talking, or TALK_OVERTIME_MAX_SEC.
-  // Two figures staying at the centre may also talk there.
+  // Routine: an idle resident waits ROUTINE_WAIT_* seconds, then picks by
+  // ROUTINE_WEIGHTS: a pose, yoga, meditating, dancing, a stroll, a talk, a
+  // sword fight, using an item, carrying an item away, leaving, or looking
+  // around. A walk only starts while at least MIN_STILL others stay put (plus
+  // STILL_SLACK for a random pick); otherwise it poses instead. Residents only
+  // leave while more than MIN_FIGURES are here.
   //
   // Director: on top of the routine, update() keeps a talk group going, and
-  // starts a centre visit or a carry once none has started for
-  // CENTRE_MAX_GAP_SEC or CARRY_MAX_GAP_SEC.
+  // starts an item use or a carry once none has started for ITEM_MAX_GAP_SEC
+  // or CARRY_MAX_GAP_SEC.
   //
   // Items: update() takes the things lying on the plank as plain
   // { id, x, radius, mass } in beam units.
-  //   - carry: a resident walks to an item, picks it up, takes it to the plank
-  //     end away from where it came from and sets it down on the ground there.
-  //     Only one carry at a time, and only if the balance tilt of the beam
-  //     stays below CARRY_SAFE_FRACTION of the tipping angle for the whole
-  //     trip. update() reports { type: 'pickup', objectId, figureId } and
-  //     { type: 'setdown', objectId, x } in crowd.events; the caller moves the
-  //     item's weight with its carrier (see main.js) and calls dropCarry if
-  //     the item has gone
-  //   - hop: a figure walking on the plank hops over an item no larger than
-  //     SMALL_OBJECT_MAX_RADIUS (chance HOP_CHANCE): figure.lift follows an arc
-  //     from figure.hop.fromX to figure.hop.toX, both on the plank
-  //   - lean: a figure staying on the plank with an item of
-  //     LARGE_OBJECT_MIN_RADIUS or more just ahead may lean on it (chance
-  //     LEAN_CHANCE): state 'posing' with LEAN_POSE, then back to its state
+  //   - use: one resident per item walks over and leans on it, swims in it,
+  //     sits on top of it or reads it (ITEM_USES); figure.use holds
+  //     { objectId, kind }. A swimmer or sitter stands at the item's x and
+  //     hops on and off it
+  //   - carry: a resident walks to an item, picks it up and carries it off the
+  //     plank end it can safely reach, fading away with it. Only one carry at a
+  //     time, and only if the balance tilt of the beam stays below
+  //     CARRY_SAFE_FRACTION of the tipping angle for the whole trip. update()
+  //     reports { type: 'pickup', objectId, figureId } and, once the carrier
+  //     has gone, { type: 'remove', objectId, figureId } in crowd.events; the
+  //     caller moves the item's weight with its carrier (see main.js) and calls
+  //     dropCarry if the item has gone
+  //   - hop: a walker on the plank hops over the items in its way (HOP_CHANCE):
+  //     figure.lift follows an arc from figure.hop.fromX to figure.hop.toX
+  //   - dodge: a resident standing about where an item lands steps aside
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -75,9 +74,10 @@
     IDLE: 'idle',
     WALKING: 'walking',
     STROLLING: 'strolling',
-    ON_PLANK: 'on-plank',
     POSING: 'posing',
     TALKING: 'talking',
+    SPARRING: 'sparring',
+    USING: 'using',
     JUMPING: 'jumping',
     STANDING: 'standing',
     LEAVING: 'leaving'
@@ -94,9 +94,10 @@
     STATES.IDLE,
     STATES.WALKING,
     STATES.STROLLING,
-    STATES.ON_PLANK,
     STATES.POSING,
     STATES.TALKING,
+    STATES.SPARRING,
+    STATES.USING,
     STATES.STANDING,
     STATES.LEAVING
   ];
@@ -106,14 +107,25 @@
     STATES.IDLE,
     STATES.POSING,
     STATES.TALKING,
-    STATES.ON_PLANK,
+    STATES.SPARRING,
+    STATES.USING,
     STATES.STANDING
   ];
 
+  // Uses that put the figure at the item's x, up on or in it
+  var ON_ITEM_USES = ['swim', 'sit-on'];
+
   var EPSILON = 1e-9; // Rounding slack when comparing positions
+  var TALK_RANGE = 0.45; // Furthest a talk partner comes from
+  var SPAR_RANGE = 0.5; // Furthest a sword-fight partner comes from
+  var USE_EDGE_LIMIT = 0.95; // Furthest out a leaner or reader stands
 
   function isFiniteNumber(value) {
     return typeof value === 'number' && isFinite(value);
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(Math.max(value, min), max);
   }
 
   function getSide(x) {
@@ -129,39 +141,32 @@
     figure.offBeam = figure.side !== SIDES.PLANK;
   }
 
-  // Beam x of the point that far past one side's plank edge
-  function getSideX(side, offset) {
-    return side === SIDES.LEFT ? Config.CROWD.PLANK_LEFT_X - offset : Config.CROWD.PLANK_RIGHT_X + offset;
+  function getEdgeX(direction) {
+    return direction > 0 ? Config.CROWD.PLANK_RIGHT_X : Config.CROWD.PLANK_LEFT_X;
   }
 
-  function getEdgeX(side) {
-    return side === SIDES.LEFT ? Config.CROWD.PLANK_LEFT_X : Config.CROWD.PLANK_RIGHT_X;
-  }
-
-  function otherSide(side) {
-    return side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
-  }
-
-  // Direction that faces the plank from that side
-  function facePlank(side) {
-    return side === SIDES.LEFT ? 1 : -1;
-  }
-
-  // Distance from a plank edge to the outermost ground spot
-  function getSideDepth() {
-    return Config.CROWD.GROUND_SPOTS * Config.CROWD.MIN_SPACING;
+  // How far past its plank end a figure is (0 on the plank)
+  function distancePastEnd(figure) {
+    if (figure.x > Config.CROWD.PLANK_RIGHT_X) {
+      return figure.x - Config.CROWD.PLANK_RIGHT_X;
+    }
+    return figure.x < Config.CROWD.PLANK_LEFT_X ? Config.CROWD.PLANK_LEFT_X - figure.x : 0;
   }
 
   function randomBetween(rng, min, max) {
     return min + rng() * (max - min);
   }
 
+  function randomRange(rng, range) {
+    return randomBetween(rng, range[0], range[1]);
+  }
+
   function randomDirection(rng) {
     return rng() < 0.5 ? -1 : 1;
   }
 
-  function randomSide(rng) {
-    return rng() < 0.5 ? SIDES.LEFT : SIDES.RIGHT;
+  function randomPick(rng, list) {
+    return list && list.length ? list[Math.floor(rng() * list.length)] : null;
   }
 
   function nextWaveInterval(rng) {
@@ -172,16 +177,9 @@
     return randomBetween(rng, Config.CROWD.ROUTINE_WAIT_MIN_SEC, Config.CROWD.ROUTINE_WAIT_MAX_SEC);
   }
 
-  function nextPoseDuration(rng) {
-    return randomBetween(rng, Config.CROWD.POSE_DURATION_MIN_SEC, Config.CROWD.POSE_DURATION_MAX_SEC);
-  }
-
-  function randomPose(rng) {
-    var poses = Config.CROWD.POSES;
-    if (!poses || poses.length === 0) {
-      return null;
-    }
-    return poses[Math.floor(rng() * poses.length)];
+  function activityTime(rng, name) {
+    var range = Config.CROWD.ACTIVITY_SEC[name] || Config.CROWD.ACTIVITY_SEC.pose;
+    return randomRange(rng, range);
   }
 
   function findFigure(crowd, id) {
@@ -193,8 +191,13 @@
     return null;
   }
 
-  function isLeaning(figure) {
-    return figure.state === STATES.POSING && Boolean(figure.lean);
+  function findItem(items, id) {
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].id === id) {
+        return items[i];
+      }
+    }
+    return null;
   }
 
   // In the middle of a jump (a figure merely spawned as 'jumping' is not)
@@ -210,28 +213,40 @@
     return crowd.figures.filter(isStill).length;
   }
 
-  function clearPose(figure) {
-    delete figure.pose;
-    delete figure.poseTime;
-    delete figure.lean;
+  // On its way off the plank, or already past an end
+  function isExiting(figure) {
+    return figure.state === STATES.LEAVING || figure.state === STATES.JUMPING || figure.offBeam ||
+      (figure.state === STATES.STROLLING && Boolean(figure.plan) && figure.plan.kind === 'exit');
   }
 
-  // Free to take up a new activity: a resident idle or posing on the ground
+  // Figures staying on the plank (not passing through or leaving)
+  function countStaying(crowd) {
+    return crowd.figures.filter(function (figure) {
+      return !isExiting(figure);
+    }).length;
+  }
+
+  function clearActivity(figure) {
+    delete figure.pose;
+    delete figure.poseTime;
+    delete figure.use;
+    delete figure.spar;
+  }
+
+  // Free to take up a new activity: a resident on the plank, idle or posing,
+  // fully faded in, doing nothing with anyone else
   function isFree(figure) {
-    return (figure.state === STATES.IDLE || (figure.state === STATES.POSING && !figure.lean)) &&
-      figure.side !== SIDES.PLANK && !figure.carry && !figure.talk;
+    return (figure.state === STATES.IDLE || figure.state === STATES.POSING) &&
+      figure.side === SIDES.PLANK && !figure.carry && !figure.talk && !figure.spar && !figure.use &&
+      !(figure.alpha < 1);
   }
 
   function becomeIdle(crowd, figure) {
     figure.state = STATES.IDLE;
-    clearPose(figure);
+    clearActivity(figure);
     delete figure.plan;
     delete figure.targetX;
     delete figure.talk;
-    delete figure.stayTime;
-    if (figure.side !== SIDES.PLANK) {
-      figure.direction = facePlank(figure.side);
-    }
     figure.routineTime = nextRoutineWait(crowd.rng);
   }
 
@@ -245,25 +260,34 @@
       nextId: 1,
       figures: [], // Mutated in place, so the array can be shared
       timeToNextWave: opts.waves === false ? Infinity : nextWaveInterval(rng),
-      pending: [], // Wave members not yet on the beam: { delay, direction }
+      pending: [], // Wave members not yet on the beam: { delay, pass }
       groups: [], // Talk groups
       nextGroupId: 1,
-      events: [], // Pick-ups and set-downs from the latest update()
-      sinceCentre: 0, // Seconds since a centre visit or a carry last started
+      items: [], // The items on the plank, as given to the latest update()
+      events: [], // Pick-ups and removals from the latest update()
+      sinceItem: 0, // Seconds since an item use or a carry last started
       sinceCarry: 0,
-      stats: { centreVisits: 0, carries: 0, talks: 0, setDowns: 0 }
+      stats: {
+        talks: 0, uses: 0, carries: 0, removals: 0, spars: 0, arrivals: 0, leaves: 0, jumps: 0,
+        activities: {}, // By name: pose, yoga, meditate, dance
+        useKinds: {} // By kind: lean, swim, sit-on, read
+      }
     };
   }
 
-  // options (all optional): x, direction (-1 | 1), speed, state
+  function count(map, key) {
+    map[key] = (map[key] || 0) + 1;
+  }
+
+  // options (all optional): x, direction (-1 | 1), speed, state, alpha
   // A figure's actual pace is speed * speedJitter.
   function spawn(crowd, options) {
     var opts = options || {};
     var settings = Config.CROWD;
-    var reach = Math.max(settings.DESPAWN_MARGIN, getSideDepth());
+    var reach = settings.DESPAWN_MARGIN;
 
     var x = isFiniteNumber(opts.x) ? opts.x : settings.SPAWN_X;
-    x = Math.min(Math.max(x, getSideX(SIDES.LEFT, reach)), getSideX(SIDES.RIGHT, reach));
+    x = clamp(x, settings.PLANK_LEFT_X - reach, settings.PLANK_RIGHT_X + reach);
 
     var direction = opts.direction
       ? (opts.direction > 0 ? 1 : -1)
@@ -276,7 +300,8 @@
       speed: isFiniteNumber(opts.speed) ? opts.speed : settings.CASUAL_WALK_SPEED,
       speedJitter: 1 + (crowd.rng() * 2 - 1) * settings.SPEED_JITTER,
       mass: settings.SILHOUETTE_MASS,
-      state: opts.state || STATES.WALKING
+      state: opts.state || STATES.WALKING,
+      alpha: isFiniteNumber(opts.alpha) ? opts.alpha : 1
     };
     syncSide(figure);
 
@@ -284,14 +309,15 @@
     return figure;
   }
 
-  // Add SIZE_PER_SIDE idle residents to each side, every other ground spot,
-  // facing the plank
+  // Add SIZE_PER_SIDE idle residents to each half of the plank, mirrored, so
+  // their weight balances. Each faces the centre
   function populateSides(crowd) {
     var settings = Config.CROWD;
-    for (var i = 1; i <= settings.SIZE_PER_SIDE; i++) {
-      var offset = settings.MIN_SPACING * 2 * i;
-      spawn(crowd, { x: getSideX(SIDES.LEFT, offset), direction: 1, state: STATES.IDLE });
-      spawn(crowd, { x: getSideX(SIDES.RIGHT, offset), direction: -1, state: STATES.IDLE });
+    var n = settings.SIZE_PER_SIDE;
+    for (var i = 1; i <= n; i++) {
+      var x = settings.SPOT_LIMIT * (i - 0.25) / n;
+      spawn(crowd, { x: -x, direction: 1, state: STATES.IDLE });
+      spawn(crowd, { x: x, direction: -1, state: STATES.IDLE });
     }
     return crowd;
   }
@@ -300,51 +326,80 @@
   // Spots
   // ---------------------------------------------------------------------------
 
-  // True if no other figure stands within MIN_SPACING of x or is heading there
-  // (passing commuters aside)
-  function isSpotFree(crowd, x, self) {
-    var spacing = Config.CROWD.MIN_SPACING - EPSILON;
+  // Where a figure will be once it gets there
+  function getDestination(figure) {
+    return figure.state === STATES.STROLLING && isFiniteNumber(figure.targetX) ? figure.targetX : figure.x;
+  }
+
+  // True if x is on the plank, clear of the items (but allowItemId; all of
+  // them if ignoreItems) and of every other figure staying on the plank, where
+  // it is or is going
+  function isSpotFree(crowd, x, self, allowItemId, ignoreItems) {
+    var settings = Config.CROWD;
+    var spacing = settings.MIN_SPACING - EPSILON;
+    if (Math.abs(x) > settings.SPOT_LIMIT + EPSILON && allowItemId === undefined) {
+      return false;
+    }
+    var clearOfItems = ignoreItems || crowd.items.every(function (item) {
+      return item.id === allowItemId || Math.abs(item.x - x) >= item.radius + settings.SPOT_ITEM_GAP - EPSILON;
+    });
+    if (!clearOfItems) {
+      return false;
+    }
     return crowd.figures.every(function (other) {
-      if (other === self || other.passThrough || other.state === STATES.LEAVING ||
-          other.state === STATES.WALKING) {
+      if (other === self || isExiting(other)) {
         return true;
       }
-      if (isAirborne(other)) {
-        return Math.abs(other.jump.arc.toX - x) >= spacing;
-      }
-      if (Math.abs(other.x - x) < spacing && other.state !== STATES.STROLLING) {
+      if (Math.abs(other.x - x) < spacing && other.state !== STATES.STROLLING &&
+          other.state !== STATES.WALKING) {
         return false;
       }
-      return !isFiniteNumber(other.targetX) || Math.abs(other.targetX - x) >= spacing;
+      return other.state !== STATES.STROLLING || !isFiniteNumber(other.targetX) ||
+        Math.abs(other.targetX - x) >= spacing;
     });
   }
 
-  function getGroundSpots(side) {
-    var spots = [];
-    for (var k = 1; k <= Config.CROWD.GROUND_SPOTS; k++) {
-      spots.push(getSideX(side, k * Config.CROWD.MIN_SPACING));
-    }
-    return spots;
+  // Torque of the crowd once everyone staying has got where it is going,
+  // leaving out self
+  function getSettledTorque(crowd, self) {
+    var torque = 0;
+    crowd.figures.forEach(function (other) {
+      if (other !== self && !isExiting(other) && isOnBeam(other)) {
+        torque += other.mass * getDestination(other);
+      }
+    });
+    return torque;
   }
 
-  // A free ground spot on side (or on the other side if that one is full):
-  // the one nearest nearX if given, otherwise a random one. Null if none.
-  function pickGroundSpot(crowd, side, self, nearX) {
-    var sides = [side, otherSide(side)];
-    for (var s = 0; s < sides.length; s++) {
-      var free = getGroundSpots(sides[s]).filter(function (x) {
-        return isSpotFree(crowd, x, self) && (!self || Math.abs(x - self.x) > EPSILON);
-      });
-      if (free.length === 0) {
-        continue;
+  // The best balanced of SPOT_SAMPLES random free spots between minX and maxX
+  // (the whole plank by default). On a plank crowded with items, a spot in
+  // front of one will do, unless strict. Null if none is free
+  function pickSpot(crowd, figure, minX, maxX, strict) {
+    var settings = Config.CROWD;
+    var lo = isFiniteNumber(minX) ? Math.max(minX, -settings.SPOT_LIMIT) : -settings.SPOT_LIMIT;
+    var hi = isFiniteNumber(maxX) ? Math.min(maxX, settings.SPOT_LIMIT) : settings.SPOT_LIMIT;
+    if (hi < lo) {
+      return null;
+    }
+    var base = getSettledTorque(crowd, figure);
+    var passes = strict ? [false] : [false, true];
+    for (var p = 0; p < passes.length; p++) {
+      var best = null;
+      var bestScore = Infinity;
+      for (var i = 0; i < settings.SPOT_SAMPLES; i++) {
+        var x = randomBetween(crowd.rng, lo, hi);
+        if (Math.abs(x - figure.x) < settings.MIN_SPACING || !isSpotFree(crowd, x, figure, undefined, passes[p])) {
+          continue;
+        }
+        var score = Math.abs(base + figure.mass * x);
+        if (score < bestScore) {
+          best = x;
+          bestScore = score;
+        }
       }
-      if (isFiniteNumber(nearX)) {
-        free.sort(function (a, b) {
-          return Math.abs(a - nearX) - Math.abs(b - nearX);
-        });
-        return free[0];
+      if (best !== null) {
+        return best;
       }
-      return free[Math.floor(crowd.rng() * free.length)];
     }
     return null;
   }
@@ -366,19 +421,13 @@
       figure.x += figure.direction * step;
     }
     syncSide(figure);
-    if (figure.side === SIDES.PLANK) {
-      // Back on the wood: drop the ground height left by an earlier jump
-      delete figure.y;
-      delete figure.rotation;
-    }
     return figure.x === targetX;
   }
 
   // Start a walk to targetX that ends as plan says
   function startStroll(crowd, figure, targetX, plan) {
-    clearPose(figure);
+    clearActivity(figure);
     delete figure.metObjects; // A new trip: every item is new again
-    delete figure.stayTime;
     figure.state = STATES.STROLLING;
     figure.targetX = targetX;
     figure.plan = plan;
@@ -387,28 +436,51 @@
     }
   }
 
-  // Jump from the plank to landX on the ground. thetaRad is the beam tilt,
-  // which sets the take-off height
-  function startJump(figure, thetaRad, landX) {
+  // Walk off the plank end in the given direction (the nearer one by default),
+  // maybe jumping off it. Carriers always walk
+  function startExit(crowd, figure, direction) {
+    var dir = direction || (figure.x < 0 ? -1 : 1);
+    var jump = !figure.carry && crowd.rng() < Config.CROWD.JUMP_CHANCE;
+    startStroll(crowd, figure, getEdgeX(dir), { kind: 'exit', jump: jump });
+    crowd.stats.leaves++;
+  }
+
+  // Jump off the plank toward the ground past the end it faces. thetaRad is
+  // the beam tilt, which sets the take-off height
+  function startJump(crowd, figure, thetaRad) {
+    var settings = Config.CROWD;
+    var landX = getEdgeX(figure.direction) + figure.direction * settings.JUMP_REACH;
     var startY = -figure.x * Math.sin(thetaRad);
     figure.jump = {
       arc: Mediocrity.Physics.createJumpArc(figure.x, startY, landX, Config.PHYSICS.GROUND_Y,
-        Config.CROWD.JUMP_UP_SPEED, Config.PHYSICS),
+        settings.JUMP_UP_SPEED, Config.PHYSICS),
       elapsed: 0
     };
-    clearPose(figure);
+    clearActivity(figure);
     figure.state = STATES.JUMPING;
-    figure.direction = landX > figure.x ? 1 : -1;
     figure.y = startY;
     figure.rotation = 0; // upright, not tilted with the beam
     delete figure.targetX;
     delete figure.plan;
     endHop(figure);
+    crowd.stats.jumps++;
   }
 
-  // Fly jumpers along their arcs; one that lands is a resident on that side
+  // For while update() is held (a soft reset): jumpers fly on, and figures
+  // already past a plank end walk on, fading out
   function moveJumpers(crowd, dt) {
-    for (var i = 0; i < crowd.figures.length; i++) {
+    for (var i = crowd.figures.length - 1; i >= 0; i--) {
+      var figure = crowd.figures[i];
+      if (figure.state === STATES.LEAVING && figure.offBeam) {
+        moveLeaver(crowd, figure, dt, i);
+      }
+    }
+    flyJumpers(crowd, dt);
+  }
+
+  // Fly jumpers along their arcs, fading out; one that lands is gone
+  function flyJumpers(crowd, dt) {
+    for (var i = crowd.figures.length - 1; i >= 0; i--) {
       var figure = crowd.figures[i];
       if (!isAirborne(figure)) {
         continue;
@@ -418,77 +490,68 @@
       figure.x = point.x;
       figure.y = point.y;
       syncSide(figure);
-
+      var duration = figure.jump.arc.duration > 0 ? figure.jump.arc.duration : 1;
+      figure.alpha = clamp(1 - figure.jump.elapsed / duration, 0, 1);
       if (point.landed) {
-        var landState = figure.jump.landState;
-        delete figure.jump;
-        if (landState && landState !== STATES.IDLE) {
-          figure.state = landState;
-          figure.direction = facePlank(figure.side);
-        } else {
-          becomeIdle(crowd, figure);
-        }
+        crowd.figures.splice(i, 1);
       }
     }
   }
 
-  // Move walkers and commuters; a commuter at its plank end decides what next.
-  // Passing commuters walk on and are removed DESPAWN_MARGIN past the end
-  function moveCommuters(crowd, dt, thetaRad) {
+  // A leaver walks on; past the end it fades out over DESPAWN_MARGIN and then
+  // is removed, along with any item it carries
+  function moveLeaver(crowd, figure, dt, index) {
+    var factor = figure.carry ? Config.CROWD.CARRY_SPEED_FACTOR : 1;
+    figure.x += figure.direction * figure.speed * figure.speedJitter * factor * dt;
+    syncSide(figure);
+    var margin = Config.CROWD.DESPAWN_MARGIN;
+    var past = distancePastEnd(figure);
+    figure.alpha = Math.min(isFiniteNumber(figure.alpha) ? figure.alpha : 1,
+      clamp(1 - past / margin, 0, 1));
+    if (past >= margin) {
+      if (figure.carry) {
+        crowd.events.push({ type: 'remove', objectId: figure.carry.objectId, figureId: figure.id });
+        crowd.stats.removals++;
+      }
+      crowd.figures.splice(index, 1);
+    }
+  }
+
+  // Move walkers and leavers
+  function moveWalkers(crowd, dt) {
     var settings = Config.CROWD;
     var minX = settings.PLANK_LEFT_X;
     var maxX = settings.PLANK_RIGHT_X;
 
     for (var i = crowd.figures.length - 1; i >= 0; i--) {
       var figure = crowd.figures[i];
-      if (figure.state !== STATES.WALKING && figure.state !== STATES.LEAVING) {
+      if (figure.state === STATES.LEAVING) {
+        moveLeaver(crowd, figure, dt, i);
+        continue;
+      }
+      if (figure.state !== STATES.WALKING) {
         continue;
       }
       figure.x += figure.direction * figure.speed * figure.speedJitter * dt;
-
-      if (figure.state === STATES.WALKING) {
-        // Reflect the overshoot. Checking direction lets a figure that starts
-        // past an end walk onto the beam.
-        while ((figure.direction > 0 && figure.x > maxX) || (figure.direction < 0 && figure.x < minX)) {
-          figure.x = 2 * (figure.direction > 0 ? maxX : minX) - figure.x;
-          figure.direction = -figure.direction;
-        }
-        syncSide(figure);
-        continue;
+      // Reflect the overshoot. Checking direction lets a figure that starts
+      // past an end walk onto the beam.
+      while ((figure.direction > 0 && figure.x > maxX) || (figure.direction < 0 && figure.x < minX)) {
+        figure.x = 2 * (figure.direction > 0 ? maxX : minX) - figure.x;
+        figure.direction = -figure.direction;
       }
-
-      var edgeX = figure.direction > 0 ? maxX : minX;
-      if (figure.passThrough) {
-        syncSide(figure);
-        if ((figure.x - edgeX) * figure.direction >= settings.DESPAWN_MARGIN) {
-          crowd.figures.splice(i, 1);
-        }
-        continue;
-      }
-      // Never past the end it is heading for until it has decided
-      figure.x = figure.direction > 0 ? Math.min(figure.x, maxX) : Math.max(figure.x, minX);
       syncSide(figure);
-      if (figure.x === edgeX) {
-        arriveAtEnd(crowd, figure, thetaRad);
-      }
     }
   }
 
-  // A commuter at its plank end passes through, or settles on the ground there
-  function arriveAtEnd(crowd, figure, thetaRad) {
-    var settings = Config.CROWD;
-    var side = figure.direction > 0 ? SIDES.RIGHT : SIDES.LEFT;
-    var spot = crowd.rng() < settings.PASS_THROUGH_CHANCE ? null : pickGroundSpot(crowd, side, figure);
-    if (spot === null || getSide(spot) !== side) {
-      figure.passThrough = true;
-      return;
-    }
-    endHop(figure);
-    if (crowd.rng() < settings.JUMP_CHANCE) {
-      startJump(figure, thetaRad, spot);
-    } else {
-      startStroll(crowd, figure, spot, { kind: 'settle' });
-    }
+  // Newcomers fade in
+  function fadeIn(crowd, dt) {
+    var rate = Config.CROWD.FADE_IN_SEC > 0 ? dt / Config.CROWD.FADE_IN_SEC : 1;
+    crowd.figures.forEach(function (figure) {
+      if (figure.alpha < 1 && !figure.offBeam && figure.state !== STATES.LEAVING &&
+          figure.state !== STATES.JUMPING && figure.state !== 'sliding') {
+        figure.alpha = Math.min(1, figure.alpha + rate);
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -536,10 +599,9 @@
   }
 
   function joinAsTalker(figure, group) {
-    clearPose(figure);
+    clearActivity(figure);
     delete figure.plan;
     delete figure.targetX;
-    delete figure.stayTime;
     figure.state = STATES.TALKING;
     figure.talk = { groupId: group.id, speaking: false };
     if (group.members.indexOf(figure.id) === -1) {
@@ -547,25 +609,9 @@
     }
   }
 
-  // Talkers stand at most this many ground spots from the anchor
-  var TALK_REACH = 3;
-
-  // Ground spots beside the anchor, nearest first
-  function getSpotsBeside(anchor) {
-    var spacing = Config.CROWD.MIN_SPACING;
-    var spots = [];
-    for (var k = 1; k <= TALK_REACH; k++) {
-      spots.push(anchor.x - k * spacing, anchor.x + k * spacing);
-    }
-    var depth = getSideDepth() + EPSILON;
-    return spots.filter(function (x) {
-      var offset = anchor.side === SIDES.LEFT ? getEdgeX(SIDES.LEFT) - x : x - getEdgeX(SIDES.RIGHT);
-      return getSide(x) === anchor.side && offset >= spacing - EPSILON && offset <= depth;
-    });
-  }
-
-  // Free residents may stay put (one MIN_SPACING to the side, at most two) or
-  // walk over; enough others must stay put. Returns true if a group formed.
+  // Free residents nearby may stay put (if right beside the anchor) or walk
+  // to the free spots beside it; enough others must stay put. Returns true if
+  // a group formed.
   function startTalk(crowd, anchor, forced) {
     var settings = Config.CROWD;
     if (!isFree(anchor)) {
@@ -573,25 +619,27 @@
     }
     var sizes = settings.TALK_SIZE_MAX - settings.TALK_SIZE_MIN + 1;
     var size = settings.TALK_SIZE_MIN + Math.floor(crowd.rng() * sizes);
-    // From the same side only, nearest first: nobody crosses the plank to talk
+    var spacing = settings.TALK_SPACING;
     var candidates = crowd.figures.filter(function (other) {
-      return other !== anchor && isFree(other) && other.side === anchor.side;
+      return other !== anchor && isFree(other) && Math.abs(other.x - anchor.x) <= TALK_RANGE;
     }).sort(function (a, b) {
       return Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
     });
 
     var picks = []; // { figure, spot (null to stay) }
-    var taken = [];
+    var taken = [anchor.x];
     function spotTaken(x) {
       return taken.some(function (t) {
         return Math.abs(t - x) < settings.MIN_SPACING - EPSILON;
       });
     }
-    var spots = getSpotsBeside(anchor);
+    var spots = [];
+    for (var k = 1; k <= 2; k++) {
+      spots.push(anchor.x - k * spacing, anchor.x + k * spacing);
+    }
     for (var i = 0; i < candidates.length && picks.length < size - 1; i++) {
       var candidate = candidates[i];
-      var gap = Math.abs(candidate.x - anchor.x);
-      if (gap <= TALK_REACH * settings.MIN_SPACING + EPSILON && !spotTaken(candidate.x)) {
+      if (Math.abs(candidate.x - anchor.x) <= 2 * spacing + EPSILON && !spotTaken(candidate.x)) {
         picks.push({ figure: candidate, spot: null });
         taken.push(candidate.x);
         continue;
@@ -639,40 +687,13 @@
     crowd.stats.talks++;
   }
 
-  // Two figures staying at the centre start talking there
-  function startCentreTalk(crowd, figure) {
-    var partner = null;
-    for (var i = 0; i < crowd.figures.length; i++) {
-      var other = crowd.figures[i];
-      if (other !== figure && other.state === STATES.ON_PLANK && !other.talk &&
-          Math.abs(other.x - figure.x) <= 2 * Config.CROWD.CENTRE_RANGE) {
-        partner = other;
-        break;
-      }
-    }
-    if (!partner) {
-      return false;
-    }
-    var group = newGroup(crowd);
-    joinAsTalker(figure, group);
-    joinAsTalker(partner, group);
-    markGathered(crowd, group);
-    return true;
-  }
-
-  // Members go back to what they were doing: on the plank they stay a moment
-  // longer, then walk on; on the ground they are idle
+  // Members go back to being idle; one still on its way just strolls there
   function releaseMember(crowd, figure) {
     delete figure.talk;
     if (figure.state === STATES.STROLLING && figure.plan && figure.plan.kind === 'join') {
       figure.plan = { kind: 'stroll' };
     } else if (figure.state === STATES.TALKING) {
-      if (figure.side === SIDES.PLANK) {
-        figure.state = STATES.ON_PLANK;
-        figure.stayTime = randomBetween(crowd.rng, 1, 3);
-      } else {
-        becomeIdle(crowd, figure);
-      }
+      becomeIdle(crowd, figure);
     }
   }
 
@@ -791,7 +812,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Centre visits
+  // Sword fights
   // ---------------------------------------------------------------------------
 
   function canWalk(crowd, forced) {
@@ -799,103 +820,236 @@
     return countStill(crowd) - 1 >= settings.MIN_STILL + (forced ? 0 : settings.STILL_SLACK);
   }
 
-  // A free spot near the plank centre: { x, leanOn }. Beside a large item
-  // within CENTRE_LEAN_RANGE to lean on (chance CENTRE_LEAN_CHANCE), otherwise
-  // at random within CENTRE_RANGE. Null if none found.
-  function pickCentreSpot(crowd, figure, objects) {
+  // The challenger waits en garde; the nearest free resident walks over to
+  // stand SPAR_GAP from it
+  function startSpar(crowd, anchor, forced) {
     var settings = Config.CROWD;
-    var range = settings.CENTRE_RANGE;
-    if (crowd.rng() < settings.CENTRE_LEAN_CHANCE) {
-      for (var i = 0; i < objects.length; i++) {
-        var item = objects[i];
-        if (item.radius < settings.LARGE_OBJECT_MIN_RADIUS || Math.abs(item.x) > settings.CENTRE_LEAN_RANGE) {
-          continue;
+    if (!isFree(anchor) || !canWalk(crowd, forced)) {
+      return false;
+    }
+    var partners = crowd.figures.filter(function (other) {
+      return other !== anchor && isFree(other) && Math.abs(other.x - anchor.x) <= SPAR_RANGE;
+    }).sort(function (a, b) {
+      return Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
+    });
+    if (partners.length === 0) {
+      return false;
+    }
+    var partner = partners[0];
+    var near = partner.x >= anchor.x ? 1 : -1;
+    var sides = [near, -near];
+    for (var i = 0; i < sides.length; i++) {
+      var spot = anchor.x + sides[i] * settings.SPAR_GAP;
+      if (!isSpotFree(crowd, spot, partner)) {
+        continue;
+      }
+      clearActivity(anchor);
+      anchor.state = STATES.SPARRING;
+      anchor.direction = sides[i];
+      anchor.spar = { partnerId: partner.id, lead: true, ready: false, wait: settings.SPAR_GATHER_MAX_SEC };
+      startStroll(crowd, partner, spot, { kind: 'spar', partnerId: anchor.id });
+      return true;
+    }
+    return false;
+  }
+
+  // The partner has arrived: both fight for a while, facing each other
+  function arriveForSpar(crowd, figure) {
+    var anchor = findFigure(crowd, figure.plan.partnerId);
+    if (!anchor || anchor.state !== STATES.SPARRING || !anchor.spar || anchor.spar.partnerId !== figure.id) {
+      becomeIdle(crowd, figure);
+      return;
+    }
+    var time = activityTime(crowd.rng, 'spar');
+    delete figure.plan;
+    delete figure.targetX;
+    figure.state = STATES.SPARRING;
+    figure.spar = { partnerId: anchor.id, lead: false, ready: true, time: time };
+    anchor.spar.ready = true;
+    anchor.spar.time = time;
+    figure.direction = anchor.x > figure.x ? 1 : -1;
+    anchor.direction = -figure.direction;
+    crowd.stats.spars++;
+  }
+
+  function updateSpars(crowd, dt) {
+    crowd.figures.forEach(function (figure) {
+      if (figure.state !== STATES.SPARRING || !figure.spar) {
+        return;
+      }
+      var spar = figure.spar;
+      var partner = findFigure(crowd, spar.partnerId);
+      var waiting = !spar.ready && partner && partner.state === STATES.STROLLING && partner.plan &&
+        partner.plan.kind === 'spar' && partner.plan.partnerId === figure.id;
+      var fighting = spar.ready && partner && partner.state === STATES.SPARRING && partner.spar &&
+        partner.spar.partnerId === figure.id;
+      if (waiting) {
+        spar.wait -= dt;
+        if (spar.wait <= 0) {
+          partner.plan = { kind: 'stroll' };
+          becomeIdle(crowd, figure);
         }
-        // Stop just short of the item, on the side it comes from
-        var from = item.x > figure.x ? 1 : -1;
-        var x = item.x - from * (item.radius + settings.LEAN_REACH * 0.5);
-        if (getSide(x) === SIDES.PLANK && isSpotFree(crowd, x, figure)) {
-          return { x: x, leanOn: item.id };
+        return;
+      }
+      if (!fighting) {
+        becomeIdle(crowd, figure);
+        return;
+      }
+      spar.time -= dt;
+      if (spar.time <= 0) {
+        becomeIdle(crowd, figure);
+        if (partner.state === STATES.SPARRING) {
+          becomeIdle(crowd, partner);
         }
       }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Using items
+  // ---------------------------------------------------------------------------
+
+  function getItemClass(item) {
+    var settings = Config.CROWD;
+    if (item.radius <= settings.SMALL_ITEM_MAX_RADIUS) {
+      return 'small';
     }
-    for (var tries = 0; tries < 8; tries++) {
-      var spot = randomBetween(crowd.rng, -range, range);
-      if (isSpotFree(crowd, spot, figure)) {
-        return { x: spot, leanOn: null };
+    return item.radius >= settings.LARGE_ITEM_MIN_RADIUS ? 'large' : 'medium';
+  }
+
+  function isOnItemUse(kind) {
+    return ON_ITEM_USES.indexOf(kind) !== -1;
+  }
+
+  // The id of the item a figure is using, fetching or heading to use
+  function getItemClaim(figure) {
+    if (figure.use) {
+      return figure.use.objectId;
+    }
+    if (figure.carry) {
+      return figure.carry.objectId;
+    }
+    if (figure.state === STATES.STROLLING && figure.plan &&
+        (figure.plan.kind === 'use' || figure.plan.kind === 'fetch')) {
+      return figure.plan.objectId;
+    }
+    return null;
+  }
+
+  // Items nobody is using or after
+  function getFreeItems(crowd) {
+    var claimed = crowd.figures.map(getItemClaim);
+    return crowd.items.filter(function (item) {
+      return claimed.indexOf(item.id) === -1;
+    });
+  }
+
+  // Where a figure stands to use item that way, or null if there is no room
+  function getUseSpot(crowd, figure, item, kind) {
+    if (isOnItemUse(kind)) {
+      return isSpotFree(crowd, item.x, figure, item.id) ? item.x : null;
+    }
+    var from = figure.x === item.x ? randomDirection(crowd.rng) : (figure.x < item.x ? -1 : 1);
+    var sides = [from, -from];
+    for (var i = 0; i < sides.length; i++) {
+      var x = item.x + sides[i] * (item.radius + Config.CROWD.LEAN_REACH);
+      if (Math.abs(x) <= USE_EDGE_LIMIT && isSpotFree(crowd, x, figure, item.id)) {
+        return x;
       }
     }
     return null;
   }
 
-  function startCentreVisit(crowd, figure, objects, forced) {
-    if (!isFree(figure) || !canWalk(crowd, forced)) {
+  // One of the figures given walks to one of the free items to use it.
+  // Nearer pairs first
+  function startUse(crowd, figures, forced) {
+    if (!canWalk(crowd, forced)) {
       return false;
     }
-    var spot = pickCentreSpot(crowd, figure, objects);
-    if (spot === null) {
-      return false;
+    var options = [];
+    var items = getFreeItems(crowd);
+    figures.forEach(function (figure) {
+      if (!isFree(figure)) {
+        return;
+      }
+      items.forEach(function (item) {
+        options.push({ figure: figure, item: item, distance: Math.abs(item.x - figure.x) });
+      });
+    });
+    options.sort(function (a, b) {
+      return a.distance - b.distance;
+    });
+    for (var i = 0; i < options.length && i < 4; i++) {
+      var option = options[i];
+      var kind = randomPick(crowd.rng, Config.CROWD.ITEM_USES[getItemClass(option.item)]);
+      var spot = getUseSpot(crowd, option.figure, option.item, kind);
+      if (spot === null) {
+        continue;
+      }
+      startStroll(crowd, option.figure, spot, { kind: 'use', objectId: option.item.id, use: kind });
+      crowd.sinceItem = 0;
+      return true;
     }
-    startStroll(crowd, figure, spot.x, { kind: 'centre', leanOn: spot.leanOn });
-    crowd.sinceCentre = 0;
-    return true;
+    return false;
   }
 
-  // Walk off the plank to a ground spot on either side, maybe jumping down
-  function leavePlank(crowd, figure) {
-    var spot = pickGroundSpot(crowd, randomSide(crowd.rng), figure);
-    if (spot === null) {
-      return false;
-    }
-    startStroll(crowd, figure, spot, { kind: 'cross', jump: crowd.rng() < Config.CROWD.JUMP_CHANCE });
-    return true;
-  }
-
-  function arriveAtCentre(crowd, figure) {
-    var settings = Config.CROWD;
-    var leanOn = figure.plan && figure.plan.leanOn;
-    figure.state = STATES.ON_PLANK;
-    figure.stayTime = randomBetween(crowd.rng, settings.CENTRE_STAY_MIN_SEC, settings.CENTRE_STAY_MAX_SEC);
-    delete figure.plan;
-    delete figure.targetX;
-    crowd.stats.centreVisits++;
-    if (leanOn) {
-      return; // Came to lean: interactWithObjects may start it
-    }
-    if (crowd.rng() < settings.CENTRE_TALK_CHANCE && startCentreTalk(crowd, figure)) {
+  function arriveToUse(crowd, figure) {
+    var plan = figure.plan;
+    var item = findItem(crowd.items, plan.objectId);
+    if (!item) {
+      becomeIdle(crowd, figure);
       return;
     }
-    if (crowd.rng() < settings.POSE_CHANCE) {
-      figure.pose = randomPose(crowd.rng);
-      figure.poseTime = nextPoseDuration(crowd.rng);
+    delete figure.plan;
+    delete figure.targetX;
+    figure.state = STATES.USING;
+    figure.use = { objectId: item.id, kind: plan.use };
+    figure.poseTime = activityTime(crowd.rng, 'item');
+    if (!isOnItemUse(plan.use) && Math.abs(item.x - figure.x) > EPSILON) {
+      figure.direction = item.x > figure.x ? 1 : -1;
     }
+    crowd.stats.uses++;
+    count(crowd.stats.useKinds, plan.use);
   }
 
-  // Stays at the centre run down; then the figure walks on, as long as enough
-  // others stay put
-  function updateStays(crowd, dt) {
-    for (var i = 0; i < crowd.figures.length; i++) {
-      var figure = crowd.figures[i];
-      if (figure.state !== STATES.ON_PLANK) {
-        continue;
+  // Count down each use; when its time is up or the item has gone, the figure
+  // is done: a swimmer or sitter hops down beside the item
+  function updateUses(crowd, dt) {
+    var settings = Config.CROWD;
+    crowd.figures.forEach(function (figure) {
+      if (figure.state !== STATES.USING) {
+        return;
       }
-      if (figure.pose) {
-        figure.poseTime -= dt;
-        if (!(figure.poseTime > 0)) {
-          clearPose(figure);
+      var item = figure.use ? findItem(crowd.items, figure.use.objectId) : null;
+      figure.poseTime -= dt;
+      if (item && figure.poseTime > 0) {
+        return;
+      }
+      var use = figure.use;
+      becomeIdle(crowd, figure);
+      if (!item || !use || !isOnItemUse(use.kind) || !canWalk(crowd, true)) {
+        return; // Climbs down where it is, and steps aside later (see dodge)
+      }
+      var sides = [randomDirection(crowd.rng)];
+      sides.push(-sides[0]);
+      for (var i = 0; i < sides.length; i++) {
+        var spot = item.x + sides[i] * (item.radius + settings.SPOT_ITEM_GAP + 0.005);
+        if (Math.abs(spot) <= settings.SPOT_LIMIT && isSpotFree(crowd, spot, figure)) {
+          startStroll(crowd, figure, spot, { kind: 'stroll' });
+          figure.hop = {
+            fromX: figure.x,
+            toX: item.x + sides[i] * (item.radius + settings.HOP_CLEARANCE),
+            peak: settings.HOP_HEIGHT,
+            u: 0,
+            fromUse: use,
+            toUse: null
+          };
+          figure.lift = 0;
+          return;
         }
       }
-      if (!isFiniteNumber(figure.stayTime)) {
-        figure.stayTime = randomBetween(crowd.rng, 1, 3);
-      }
-      figure.stayTime -= dt;
-      if (figure.stayTime > 0) {
-        continue;
-      }
-      if (!canWalk(crowd, true) || !leavePlank(crowd, figure)) {
-        figure.stayTime = 1;
-      }
-    }
+      // No room either side: climb down where it is
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -913,7 +1067,8 @@
   }
 
   // True if the balance tilt stays below the safe angle all the way: walking
-  // from entryX to pickX, then carrying the item from pickX to endX
+  // from where the figure is to pickX, then carrying the item from pickX to
+  // endX (a plank end), and once both are gone
   function isCarrySafe(crowd, figure, item, objects, pickX, endX) {
     var physics = Config.PHYSICS;
     if (!isFiniteNumber(item.mass)) {
@@ -931,40 +1086,52 @@
         base += other.mass * other.x;
       }
     });
-    var entryX = figure.side === SIDES.PLANK ? figure.x : getEdgeX(figure.side);
     var both = item.mass + figure.mass;
     // Torque is linear in x, so the ends of each leg are the extremes
     var torques = [
-      base + item.mass * item.x + figure.mass * entryX,
+      base + item.mass * item.x + figure.mass * figure.x,
       base + item.mass * item.x + figure.mass * pickX,
       base + both * pickX,
       base + both * endX,
-      base // Set down on the ground: carrier and item are off the beam
+      base // Off the plank: carrier and item weigh nothing
     ];
     return torques.every(function (torque) {
       return Math.abs(torque) < limit;
     });
   }
 
-  // Where figure would pick item up and which end it would take it to
+  // Where figure would pick item up and which end it would take it off: the
+  // end nearer the item if that is safe, otherwise the other one
   function planCarry(crowd, figure, item, objects) {
     var from = item.x > figure.x ? 1 : -1;
     var pickX = item.x - from * (item.radius + Config.CROWD.CARRY_REACH);
-    var toSide = from > 0 ? SIDES.RIGHT : SIDES.LEFT;
-    if (getSide(pickX) !== SIDES.PLANK || !isCarrySafe(crowd, figure, item, objects, pickX, getEdgeX(toSide))) {
+    if (getSide(pickX) !== SIDES.PLANK) {
       return null;
     }
-    return { figure: figure, item: item, pickX: pickX, toSide: toSide };
+    var near = item.x < 0 ? -1 : 1;
+    var ends = [near, -near];
+    for (var i = 0; i < ends.length; i++) {
+      if (isCarrySafe(crowd, figure, item, objects, pickX, getEdgeX(ends[i]))) {
+        return { figure: figure, item: item, pickX: pickX, toEnd: ends[i] };
+      }
+    }
+    return null;
   }
 
   // Every safe carry the free figures among those given could make
   function findCarryOptions(crowd, figures, objects) {
     var options = [];
+    var free = getFreeItems(crowd).map(function (item) {
+      return item.id;
+    });
     figures.forEach(function (figure) {
       if (!isFree(figure)) {
         return;
       }
       objects.forEach(function (item) {
+        if (free.indexOf(item.id) === -1) {
+          return;
+        }
         var option = planCarry(crowd, figure, item, objects);
         if (option) {
           options.push(option);
@@ -977,65 +1144,66 @@
   // True if no carry is under way and a free resident could safely carry one
   // of the items now
   function hasCarryOption(crowd, objects) {
-    return !crowd.figures.some(isCarrying) && findCarryOptions(crowd, crowd.figures, objects || []).length > 0;
+    var items = objects || crowd.items;
+    var saved = crowd.items;
+    crowd.items = items;
+    var result = !crowd.figures.some(isCarrying) && findCarryOptions(crowd, crowd.figures, items).length > 0;
+    crowd.items = saved;
+    return result;
   }
 
-  // Start a carry by one of the figures given, if any item can be carried safely
-  function startCarry(crowd, figures, objects, forced) {
+  // Start a carry by one of the figures given, if any item can be carried
+  // safely. Nearer pairs are likelier
+  function startCarry(crowd, figures, forced) {
     if (crowd.figures.some(isCarrying) || !canWalk(crowd, forced)) {
       return false;
     }
-    var options = findCarryOptions(crowd, figures, objects);
+    var options = findCarryOptions(crowd, figures, crowd.items);
     if (options.length === 0) {
       return false;
     }
-    var choice = options[Math.floor(crowd.rng() * options.length)];
+    options.sort(function (a, b) {
+      return Math.abs(a.pickX - a.figure.x) - Math.abs(b.pickX - b.figure.x);
+    });
+    var choice = options[Math.floor(crowd.rng() * Math.min(3, options.length))];
     startStroll(crowd, choice.figure, choice.pickX, {
       kind: 'fetch',
       objectId: choice.item.id,
-      toSide: choice.toSide
+      toEnd: choice.toEnd
     });
     crowd.sinceCarry = 0;
+    crowd.sinceItem = 0;
     return true;
   }
 
-  // At the item: pick it up if it is still there and still safe, otherwise
-  // walk off the plank
-  function arriveAtItem(crowd, figure, objects) {
+  // At the item: pick it up if it is still there and still safe, then head
+  // off the plank with it; otherwise give up
+  function arriveAtItem(crowd, figure) {
     var plan = figure.plan;
-    var item = null;
-    objects.forEach(function (candidate) {
-      if (candidate.id === plan.objectId) {
-        item = candidate;
-      }
+    var item = findItem(crowd.items, plan.objectId);
+    var user = item && crowd.figures.some(function (other) {
+      return other !== figure && getItemClaim(other) === item.id;
     });
-    var endX = getEdgeX(plan.toSide);
-    var spot = pickGroundSpot(crowd, plan.toSide, figure, endX);
-    if (!item || spot === null || getSide(spot) !== plan.toSide ||
-        !isCarrySafe(crowd, figure, item, objects, figure.x, endX)) {
-      if (!leavePlank(crowd, figure)) {
-        figure.state = STATES.ON_PLANK;
-        figure.stayTime = 1;
-        delete figure.plan;
-        delete figure.targetX;
-      }
+    if (!item || user || !isCarrySafe(crowd, figure, item, crowd.items, figure.x, getEdgeX(plan.toEnd))) {
+      becomeIdle(crowd, figure);
       return;
     }
     figure.carry = { objectId: item.id, mass: item.mass, radius: item.radius };
-    startStroll(crowd, figure, spot, { kind: 'carry' });
+    startStroll(crowd, figure, getEdgeX(plan.toEnd), { kind: 'exit', carry: true });
     crowd.events.push({ type: 'pickup', objectId: item.id, figureId: figure.id });
     crowd.stats.carries++;
   }
 
-  // The caller found that a carried item has gone: carry on without it
+  // The caller found that a carried item has gone: carry on without it, and
+  // stay on the plank
   function dropCarry(crowd, figureId) {
     var figure = findFigure(crowd, figureId);
     if (!figure || !figure.carry) {
       return;
     }
     delete figure.carry;
-    if (figure.plan && figure.plan.kind === 'carry') {
-      figure.plan = { kind: 'cross' };
+    if (figure.state === STATES.STROLLING && figure.plan && figure.plan.carry) {
+      becomeIdle(crowd, figure);
     }
   }
 
@@ -1043,7 +1211,7 @@
   // Strolling and the routine
   // ---------------------------------------------------------------------------
 
-  function moveStrollers(crowd, dt, thetaRad, objects) {
+  function moveStrollers(crowd, dt, thetaRad) {
     var settings = Config.CROWD;
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
@@ -1057,20 +1225,20 @@
       var plan = figure.plan || { kind: 'stroll' };
       var arrived = walkTo(figure, figure.targetX, dt, figure.carry ? settings.CARRY_SPEED_FACTOR : 1);
 
-      // Leaving the plank with a jump: take off just short of the end
-      if (!arrived && plan.jump && figure.side === SIDES.PLANK && getSide(figure.targetX) !== SIDES.PLANK) {
-        var edgeX = getEdgeX(getSide(figure.targetX));
-        if (Math.abs(edgeX - figure.x) <= settings.JUMP_TAKEOFF_DIST && !figure.hop) {
-          startJump(figure, thetaRad, figure.targetX);
-          continue;
-        }
+      // Leaving with a jump: take off just short of the end
+      if (plan.kind === 'exit' && plan.jump && !figure.hop &&
+          Math.abs(figure.targetX - figure.x) <= settings.JUMP_TAKEOFF_DIST) {
+        startJump(crowd, figure, thetaRad);
+        continue;
       }
       if (!arrived) {
         continue;
       }
       endHop(figure);
-      if (plan.kind === 'centre') {
-        arriveAtCentre(crowd, figure);
+      if (plan.kind === 'exit') {
+        figure.state = STATES.LEAVING; // Walks on off the end
+        delete figure.targetX;
+        delete figure.plan;
       } else if (plan.kind === 'join') {
         var group = findGroup(crowd, plan.groupId);
         if (group) {
@@ -1078,62 +1246,52 @@
         } else {
           becomeIdle(crowd, figure);
         }
+      } else if (plan.kind === 'spar') {
+        arriveForSpar(crowd, figure);
+      } else if (plan.kind === 'use') {
+        arriveToUse(crowd, figure);
       } else if (plan.kind === 'fetch') {
-        arriveAtItem(crowd, figure, objects);
-      } else if (plan.kind === 'carry') {
-        if (figure.carry) {
-          crowd.events.push({
-            type: 'setdown',
-            objectId: figure.carry.objectId,
-            figureId: figure.id,
-            x: figure.x + figure.direction * settings.SET_DOWN_REACH
-          });
-          crowd.stats.setDowns++;
-          delete figure.carry;
-        }
-        becomeIdle(crowd, figure);
-      } else if (figure.side === SIDES.PLANK) {
-        // Nowhere to go on the plank: walk off it
-        if (!leavePlank(crowd, figure)) {
-          figure.state = STATES.ON_PLANK;
-          figure.stayTime = 1;
-        }
+        arriveAtItem(crowd, figure);
       } else {
+        if (plan.kind === 'settle') {
+          crowd.stats.arrivals++;
+        }
         becomeIdle(crowd, figure);
       }
     }
   }
 
-  function updatePoses(crowd, dt, objects) {
+  function updatePoses(crowd, dt) {
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
-      if (isLeaning(figure)) {
-        updateLean(figure, dt, objects);
-      } else if (figure.state === STATES.POSING) {
-        if (!figure.pose) {
-          figure.pose = randomPose(crowd.rng);
-        }
-        if (!isFiniteNumber(figure.poseTime)) {
-          figure.poseTime = nextPoseDuration(crowd.rng);
-        }
-        figure.poseTime -= dt;
-        if (!figure.pose || figure.poseTime <= 0) {
-          becomeIdle(crowd, figure);
-        }
-      } else if (figure.state !== STATES.ON_PLANK && (figure.pose || isFiniteNumber(figure.poseTime))) {
-        clearPose(figure);
+      if (figure.state !== STATES.POSING) {
+        continue;
+      }
+      if (!isFiniteNumber(figure.poseTime)) {
+        figure.poseTime = activityTime(crowd.rng, 'pose');
+      }
+      figure.poseTime -= dt;
+      if (!figure.pose || figure.poseTime <= 0) {
+        becomeIdle(crowd, figure);
       }
     }
   }
 
-  function startPose(crowd, figure) {
-    var pose = randomPose(crowd.rng);
+  // Hold a pose: a random one of POSES for 'pose', or the named activity
+  function startPose(crowd, figure, name) {
+    var settings = Config.CROWD;
+    var pose = name === 'pose' ? randomPick(crowd.rng, settings.POSES) : name;
     if (!pose) {
       return;
     }
+    clearActivity(figure);
     figure.state = STATES.POSING;
     figure.pose = pose;
-    figure.poseTime = nextPoseDuration(crowd.rng);
+    figure.poseTime = activityTime(crowd.rng, name);
+    if (name === 'meditate' || name === 'yoga') {
+      figure.direction = randomDirection(crowd.rng);
+    }
+    count(crowd.stats.activities, name);
   }
 
   function pickActivity(rng) {
@@ -1154,68 +1312,78 @@
   }
 
   // Idle residents run down their wait, then pick their next activity
-  function updateRoutines(crowd, dt, objects) {
+  function updateRoutines(crowd) {
+    var settings = Config.CROWD;
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
-      if (figure.state !== STATES.IDLE || figure.talk) {
-        continue;
-      }
-      if (!isFiniteNumber(figure.routineTime)) {
-        figure.routineTime = nextRoutineWait(crowd.rng);
-      }
-      figure.routineTime -= dt;
-      if (figure.routineTime > 0) {
+      if (figure.state !== STATES.IDLE || !isFree(figure) || figure.routineTime > 0) {
         continue;
       }
       figure.routineTime = nextRoutineWait(crowd.rng);
-      if (figure.side === SIDES.PLANK) {
-        if (canWalk(crowd, true)) {
-          leavePlank(crowd, figure);
-        }
-        continue;
-      }
 
       var activity = pickActivity(crowd.rng);
       var started = true;
       if (activity === 'stroll') {
-        var spot = canWalk(crowd, false) ? pickGroundSpot(crowd, figure.side, figure) : null;
-        started = spot !== null && getSide(spot) === figure.side;
+        var spot = canWalk(crowd, false) ? pickSpot(crowd, figure) : null;
+        started = spot !== null;
         if (started) {
           startStroll(crowd, figure, spot, { kind: 'stroll' });
         }
       } else if (activity === 'talk') {
         started = crowd.groups.length < 2 && startTalk(crowd, figure, false);
-      } else if (activity === 'centre') {
-        started = startCentreVisit(crowd, figure, objects, false);
+      } else if (activity === 'spar') {
+        started = startSpar(crowd, figure, false);
+      } else if (activity === 'item') {
+        started = startUse(crowd, [figure], false);
       } else if (activity === 'carry') {
-        started = startCarry(crowd, [figure], objects, false);
-      } else if (activity === 'pose') {
-        started = false;
+        started = startCarry(crowd, [figure], false);
+      } else if (activity === 'leave') {
+        started = countStaying(crowd) > settings.MIN_FIGURES && canWalk(crowd, false);
+        if (started) {
+          startExit(crowd, figure);
+        }
+      } else if (activity === 'look') {
+        started = true;
+      } else {
+        startPose(crowd, figure, activity);
       }
-      if (!started && activity !== 'look') {
-        startPose(crowd, figure);
+      if (!started) {
+        startPose(crowd, figure, 'pose');
       }
     }
   }
 
-  // Keep a talk going, and start a centre visit or a carry when overdue
-  function direct(crowd, dt, objects) {
+  function runDownWaits(crowd, dt) {
+    crowd.figures.forEach(function (figure) {
+      if (figure.state !== STATES.IDLE) {
+        return;
+      }
+      if (!isFiniteNumber(figure.routineTime)) {
+        figure.routineTime = nextRoutineWait(crowd.rng);
+      }
+      figure.routineTime -= dt;
+    });
+  }
+
+  // Keep a talk going, and start an item use or a carry when overdue
+  function direct(crowd, dt) {
     var settings = Config.CROWD;
-    crowd.sinceCentre += dt;
+    crowd.sinceItem += dt;
     crowd.sinceCarry += dt;
 
     var talking = crowd.groups.some(function (group) {
       return !group.gathered || group.timeLeft > 0;
     });
     if (!talking) {
-      // Anchors with a free neighbour right beside them first, so the new
-      // group can talk at once; otherwise in random order
+      // Idle anchors with a free neighbour right beside them first, so the
+      // new group can talk at once; otherwise in random order
       var anchors = crowd.figures.filter(isFree).map(function (figure) {
         var near = crowd.figures.some(function (other) {
-          return other !== figure && isFree(other) && other.side === figure.side &&
-            Math.abs(other.x - figure.x) <= TALK_REACH * settings.MIN_SPACING + EPSILON;
+          return other !== figure && isFree(other) &&
+            Math.abs(other.x - figure.x) <= 2 * settings.TALK_SPACING + EPSILON;
         });
-        return { figure: figure, key: (near ? 0 : 1) + crowd.rng() * 0.5 };
+        var key = (near ? 0 : 2) + (figure.state === STATES.IDLE ? 0 : 1) + crowd.rng() * 0.5;
+        return { figure: figure, key: key };
       }).sort(function (a, b) {
         return a.key - b.key;
       });
@@ -1227,11 +1395,11 @@
     }
 
     var free = crowd.figures.filter(isFree);
-    if (crowd.sinceCentre > settings.CENTRE_MAX_GAP_SEC && free.length > 0) {
-      startCentreVisit(crowd, free[Math.floor(crowd.rng() * free.length)], objects, true);
-    }
     if (crowd.sinceCarry > settings.CARRY_MAX_GAP_SEC) {
-      startCarry(crowd, crowd.figures.filter(isFree), objects, true);
+      startCarry(crowd, free, true);
+    }
+    if (crowd.sinceItem > settings.ITEM_MAX_GAP_SEC) {
+      startUse(crowd, crowd.figures.filter(isFree), true);
     }
   }
 
@@ -1239,34 +1407,38 @@
   // Commute waves
   // ---------------------------------------------------------------------------
 
-  function countOnSide(crowd, side) {
-    return crowd.figures.filter(function (figure) {
-      return figure.side === side;
-    }).length;
-  }
-
-  // Queue one wave, each member a little behind the last. It heads for the
-  // higher end if the beam is out of the Golden Mean (so it never adds to a
-  // tilt), otherwise for the end with fewer figures
-  function queueWave(crowd, room, thetaRad) {
+  // Queue one wave, each member a little behind the last
+  function queueWave(crowd, room) {
     var settings = Config.CROWD;
     var sizes = settings.WAVE_SIZE_MAX - settings.WAVE_SIZE_MIN + 1;
     var size = Math.min(room, settings.WAVE_SIZE_MIN + Math.floor(crowd.rng() * sizes));
-    var left = countOnSide(crowd, SIDES.LEFT);
-    var right = countOnSide(crowd, SIDES.RIGHT);
-    var direction = left === right ? randomDirection(crowd.rng) : (left < right ? -1 : 1);
-    if (Math.abs(thetaRad) > Config.PHYSICS.GOLDEN_MEAN_RAD) {
-      direction = thetaRad > 0 ? -1 : 1; // Positive tilt: the right end is low
-    }
     var delay = 0;
     for (var i = 0; i < size; i++) {
-      crowd.pending.push({ delay: delay, direction: direction });
+      crowd.pending.push({ delay: delay, pass: crowd.rng() < settings.PASS_THROUGH_CHANCE });
       delay += randomBetween(crowd.rng, settings.WAVE_STAGGER_MIN_SEC, settings.WAVE_STAGGER_MAX_SEC);
     }
   }
 
+  // A newcomer fades in at the beam centre and walks to a free spot, or on
+  // off the higher end of a tilted beam (passing through)
+  function arrive(crowd, member, thetaRad) {
+    var figure = spawn(crowd, { state: STATES.IDLE, alpha: 0 });
+    var spot = member.pass ? null : pickSpot(crowd, figure);
+    if (spot === null) {
+      var direction = Math.abs(thetaRad) > Config.PHYSICS.GOLDEN_MEAN_RAD
+        ? (thetaRad > 0 ? -1 : 1) // Positive tilt: the right end is low
+        : randomDirection(crowd.rng);
+      figure.direction = direction;
+      startStroll(crowd, figure, getEdgeX(direction), { kind: 'exit', jump: false, passing: true });
+      figure.passThrough = true;
+      return;
+    }
+    startStroll(crowd, figure, spot, { kind: 'settle' });
+  }
+
   // Run the wave timer and put any members now due at the beam centre
   function updateWaves(crowd, dt, thetaRad) {
+    var settings = Config.CROWD;
     var pending = crowd.pending;
     var i;
     for (i = 0; i < pending.length; i++) {
@@ -1276,16 +1448,18 @@
     // At most one new wave per step, so a long dt cannot pile waves up
     crowd.timeToNextWave -= dt;
     if (crowd.timeToNextWave <= 0) {
-      var room = Config.CROWD.MAX_FIGURES - crowd.figures.length - pending.length;
+      var room = settings.MAX_FIGURES - crowd.figures.length - pending.length;
       if (room > 0) {
-        queueWave(crowd, room, thetaRad);
+        queueWave(crowd, room);
       }
-      crowd.timeToNextWave = nextWaveInterval(crowd.rng);
+      crowd.timeToNextWave = crowd.figures.length + pending.length < settings.MIN_FIGURES
+        ? settings.WAVE_INTERVAL_MIN_SEC
+        : nextWaveInterval(crowd.rng);
     }
 
     for (i = 0; i < pending.length; i++) {
       if (pending[i].delay <= 0) {
-        spawn(crowd, { direction: pending[i].direction, state: STATES.LEAVING });
+        arrive(crowd, pending[i], thetaRad);
         pending.splice(i, 1);
         i--;
       }
@@ -1293,7 +1467,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Items: hops and leans
+  // Items: hops and dodges
   // ---------------------------------------------------------------------------
 
   // True the first time only that figure considers that item
@@ -1314,89 +1488,120 @@
   }
 
   function isWalkingOnPlank(figure) {
-    return (figure.state === STATES.STROLLING || figure.state === STATES.LEAVING) &&
-      figure.side === SIDES.PLANK;
+    return (figure.state === STATES.STROLLING || figure.state === STATES.LEAVING ||
+      figure.state === STATES.WALKING) && figure.side === SIDES.PLANK;
+  }
+
+  function hopHeight(item) {
+    var settings = Config.CROWD;
+    return Math.min(settings.HOP_MAX_HEIGHT, settings.HOP_HEIGHT + item.radius * settings.HOP_HEIGHT_PER_RADIUS);
   }
 
   // Set figure.lift from how far along its hop a figure has walked
   function followHop(figure) {
     var hop = figure.hop;
-    var progress = (figure.x - hop.fromX) / (hop.toX - hop.fromX);
-    var moving = figure.state === STATES.STROLLING || figure.state === STATES.LEAVING;
+    var span = hop.toX - hop.fromX;
+    var progress = Math.abs(span) > EPSILON ? (figure.x - hop.fromX) / span : 1;
+    var moving = figure.state === STATES.STROLLING || figure.state === STATES.LEAVING ||
+      figure.state === STATES.WALKING;
     if (!moving || !(progress < 1 - EPSILON)) {
       endHop(figure);
       return;
     }
     var u = Math.max(0, progress);
-    figure.lift = Config.CROWD.HOP_HEIGHT * 4 * u * (1 - u);
+    hop.u = u;
+    figure.lift = hop.peak * 4 * u * (1 - u);
   }
 
-  // Take off if a small item is just ahead and the landing is on the plank,
-  // short of where the figure is going
-  function startHop(crowd, figure, objects) {
+  // Take off if an item is just ahead. A figure heading into or onto the item
+  // it is going to use lands on its middle; others land past it (and past any
+  // item right behind it), short of where they are going
+  function startHop(crowd, figure) {
     var settings = Config.CROWD;
     var direction = figure.direction;
+    var items = crowd.items;
+    var plan = figure.state === STATES.STROLLING ? figure.plan : null;
 
-    for (var i = 0; i < objects.length; i++) {
-      var item = objects[i];
-      if (item.radius > settings.SMALL_OBJECT_MAX_RADIUS) {
-        continue;
-      }
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
       var reach = item.radius + settings.HOP_CLEARANCE;
       var distance = (item.x - figure.x) * direction;
-      var toX = item.x + direction * reach;
-      var pastTarget = figure.state === STATES.STROLLING && (figure.targetX - toX) * direction < 0;
-      if (distance <= 0 || distance > reach || getSide(toX) !== SIDES.PLANK || pastTarget ||
+      if (distance <= EPSILON || distance > reach) {
+        continue;
+      }
+      var onto = plan && plan.kind === 'use' && plan.objectId === item.id && isOnItemUse(plan.use);
+      if (plan && plan.kind === 'fetch' && plan.objectId === item.id) {
+        continue; // Picks it up instead
+      }
+      var toX = onto ? item.x : item.x + direction * reach;
+      var peak = hopHeight(item);
+      if (!onto) {
+        // Clear any item the landing would be on, too
+        for (var tries = 0; tries < 3; tries++) {
+          var blocked = null;
+          for (var j = 0; j < items.length; j++) {
+            var other = items[j];
+            if (other !== item && (other.x - figure.x) * direction > 0 &&
+                Math.abs(toX - other.x) < other.radius + settings.HOP_CLEARANCE) {
+              blocked = other;
+            }
+          }
+          if (!blocked) {
+            break;
+          }
+          toX = blocked.x + direction * (blocked.radius + settings.HOP_CLEARANCE);
+          peak = Math.max(peak, hopHeight(blocked));
+        }
+      }
+      var leavingPlank = figure.state === STATES.LEAVING ||
+        (figure.state === STATES.STROLLING && plan && plan.kind === 'exit');
+      if (!onto && !leavingPlank && figure.state === STATES.STROLLING &&
+          (figure.targetX - item.x) * direction > 0 && (figure.targetX - toX) * direction < 0) {
+        toX = figure.targetX; // Going to stand just past it: land there
+      }
+      var pastTarget = figure.state === STATES.STROLLING && !onto && !leavingPlank &&
+        (figure.targetX - toX) * direction < 0;
+      if ((getSide(toX) !== SIDES.PLANK && !leavingPlank) || pastTarget ||
           !meetObject(figure, item) || crowd.rng() >= settings.HOP_CHANCE) {
         continue;
       }
-      figure.hop = { fromX: figure.x, toX: toX };
+      if (leavingPlank && figure.state === STATES.STROLLING && (toX - figure.targetX) * direction > 0) {
+        toX = figure.targetX; // Lands on the end, then walks off
+      }
+      figure.hop = {
+        fromX: figure.x,
+        toX: toX,
+        peak: peak,
+        u: 0,
+        fromUse: null,
+        toUse: onto ? { objectId: item.id, kind: plan.use } : null
+      };
       figure.lift = 0;
       return;
     }
   }
 
-  // Lean on a large item just ahead of a figure staying on the plank
-  function startLean(crowd, figure, objects) {
+  // A resident standing on its own (not using an item) where an item now lies
+  // steps aside to a free spot nearby
+  function dodge(crowd, figure) {
     var settings = Config.CROWD;
-    for (var i = 0; i < objects.length; i++) {
-      var item = objects[i];
-      if (item.radius < settings.LARGE_OBJECT_MIN_RADIUS) {
-        continue;
-      }
-      // From the figure to the item's near edge, either way it may turn
-      var gap = Math.abs(item.x - figure.x) - item.radius;
-      if (gap < -EPSILON || gap > settings.LEAN_REACH + EPSILON || !meetObject(figure, item) ||
-          crowd.rng() >= settings.LEAN_CHANCE) {
-        continue;
-      }
-      clearPose(figure);
-      figure.direction = item.x > figure.x ? 1 : -1;
-      figure.lean = { objectId: item.id, returnTo: figure.state };
-      figure.state = STATES.POSING;
-      figure.pose = settings.LEAN_POSE;
-      figure.poseTime = randomBetween(crowd.rng, settings.LEAN_DURATION_MIN_SEC, settings.LEAN_DURATION_MAX_SEC);
-      return;
-    }
-  }
-
-  // Count down a lean; when its time is up or the item has gone, go back to the
-  // state it started from
-  function updateLean(figure, dt, objects) {
-    figure.poseTime -= dt;
-    var objectId = figure.lean.objectId;
-    var itemThere = objects.some(function (item) {
-      return item.id === objectId;
+    var under = crowd.items.some(function (item) {
+      return Math.abs(item.x - figure.x) < item.radius + settings.MIN_SPACING * 0.5;
     });
-    if (figure.poseTime > 0 && itemThere) {
+    if (!under || !canWalk(crowd, true)) {
       return;
     }
-    figure.state = figure.lean.returnTo;
-    clearPose(figure);
+    var spot = pickSpot(crowd, figure, figure.x - 0.3, figure.x + 0.3, true);
+    if (spot === null) {
+      spot = pickSpot(crowd, figure, undefined, undefined, true);
+    }
+    if (spot !== null) {
+      startStroll(crowd, figure, spot, { kind: 'stroll' });
+    }
   }
 
-  // Carry on hops under way, and let figures on the plank react to items
-  function interactWithObjects(crowd, objects) {
+  // Carry on hops under way, start new ones, and dodge items landing on top
+  function interactWithObjects(crowd) {
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
       if (figure.hop) {
@@ -1406,9 +1611,9 @@
         continue;
       }
       if (isWalkingOnPlank(figure)) {
-        startHop(crowd, figure, objects);
-      } else if ((figure.state === STATES.ON_PLANK || figure.state === STATES.IDLE) && !figure.pose) {
-        startLean(crowd, figure, objects);
+        startHop(crowd, figure);
+      } else if (isFree(figure)) {
+        dodge(crowd, figure);
       }
     }
   }
@@ -1424,19 +1629,22 @@
       return crowd;
     }
     var theta = isFiniteNumber(thetaRad) ? thetaRad : 0;
-    var items = objects || [];
+    crowd.items = objects || [];
     crowd.events.length = 0;
 
-    moveCommuters(crowd, dt, theta);
-    moveJumpers(crowd, dt);
-    moveStrollers(crowd, dt, theta, items);
+    moveWalkers(crowd, dt);
+    flyJumpers(crowd, dt);
+    moveStrollers(crowd, dt, theta);
     updateGroups(crowd, dt);
-    updateStays(crowd, dt);
-    updatePoses(crowd, dt, items);
-    // After movement, so hops and leans start from where figures now are
-    interactWithObjects(crowd, items);
-    updateRoutines(crowd, dt, items);
-    direct(crowd, dt, items);
+    updateSpars(crowd, dt);
+    updateUses(crowd, dt);
+    updatePoses(crowd, dt);
+    // After movement, so hops start from where figures now are
+    interactWithObjects(crowd);
+    fadeIn(crowd, dt);
+    runDownWaits(crowd, dt);
+    updateRoutines(crowd);
+    direct(crowd, dt);
     // After movement, so new arrivals start at the centre
     updateWaves(crowd, dt, theta);
 
@@ -1470,12 +1678,13 @@
   Mediocrity.Crowd = {
     STATES: STATES,
     SIDES: SIDES,
+    ON_ITEM_USES: ON_ITEM_USES,
     createCrowd: createCrowd,
     spawn: spawn,
     populateSides: populateSides,
     getSide: getSide,
     update: update,
-    moveJumpers: moveJumpers, // For jumps under way while update() is held
+    moveJumpers: moveJumpers, // For jumps and leavers under way while update() is held
     dropCarry: dropCarry,
     hasCarryOption: hasCarryOption,
     isStill: isStill,

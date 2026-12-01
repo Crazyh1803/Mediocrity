@@ -91,19 +91,22 @@
 
   // Crowd silhouettes: positions in normalized beam units, speeds in units per second
   var CROWD = {
-    // Commute waves: a small group walks out from the beam centre to one plank
-    // end, where each member steps onto the ground and stays as a resident,
-    // jumps off and stays, or (PASS_THROUGH_CHANCE) walks on out of the scene.
-    // A wave only comes when the scene has room (MAX_FIGURES)
-    WAVE_INTERVAL_MIN_SEC: 12.0,
-    WAVE_INTERVAL_MAX_SEC: 18.0,
+    // Commute waves: a small group walks out from the beam centre, fading in,
+    // and each member settles on a free spot on the plank as a resident, or
+    // (PASS_THROUGH_CHANCE) walks on off an end and fades away. A wave only
+    // comes when the plank has room (MAX_FIGURES); with fewer than MIN_FIGURES
+    // the next one comes after WAVE_INTERVAL_MIN_SEC
+    WAVE_INTERVAL_MIN_SEC: 10.0,
+    WAVE_INTERVAL_MAX_SEC: 16.0,
     WAVE_SIZE_MIN: 2,
     WAVE_SIZE_MAX: 3,
     // Gap between one figure and the next within a wave, random per figure
     WAVE_STAGGER_MIN_SEC: 0.4,
     WAVE_STAGGER_MAX_SEC: 1.0,
-    MAX_FIGURES: 10, // Waves wait while the scene holds this many
-    PASS_THROUGH_CHANCE: 0.2,
+    MAX_FIGURES: 10, // Waves wait while the plank holds this many
+    MIN_FIGURES: 7, // Residents only leave while more than this many are here
+    PASS_THROUGH_CHANCE: 0.15,
+    FADE_IN_SEC: 0.6, // Newcomers fade in at the centre
 
     CASUAL_WALK_SPEED: 0.09,
     BRISK_WALK_SPEED: 0.18, // Reserved for later milestones
@@ -111,37 +114,61 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
-    // How far past a plank end a passing commuter walks, fading out, before it
-    // leaves the scene
+    // How far past a plank end a figure walking off it goes, fading out, before
+    // it leaves the scene
     DESPAWN_MARGIN: 0.08,
 
-    // Sides: x < PLANK_LEFT_X is left of the plank, x > PLANK_RIGHT_X is right
-    // of it, and anything between (edges included) is on the plank
+    // The plank runs from PLANK_LEFT_X to PLANK_RIGHT_X (edges included).
+    // Everybody lives on it; past an end a figure is leaving and fading away
     PLANK_LEFT_X: PLANK_LEFT_X,
     PLANK_RIGHT_X: PLANK_RIGHT_X,
-    SIZE_PER_SIDE: 3, // Residents Crowd.populateSides places on each side at start
-
-    // Ground spots: each side has GROUND_SPOTS spots MIN_SPACING apart (about
-    // one figure's width). A resident stands on one and picks a free one when
-    // it walks somewhere. Figures may walk past each other
+    SIZE_PER_SIDE: 3, // Residents Crowd.populateSides places on each half at start
+    // Residents stand no further out than this, so they never teeter on an end
+    SPOT_LIMIT: 0.88,
+    // Spots: figures stand at least MIN_SPACING apart (about one figure's
+    // width), and SPOT_ITEM_GAP clear of an item's edge unless they are using
+    // it. Figures may walk past each other
     MIN_SPACING: 0.04,
+    SPOT_ITEM_GAP: 0.04,
+    // A new spot is the best balanced of SPOT_SAMPLES random free ones: the
+    // crowd's own weight stays near the fulcrum, so it nudges the beam without
+    // undoing the player's work
+    SPOT_SAMPLES: 10,
+    // Ground spots beside the plank: only where jumpers land and set-down
+    // items lie (see Renderer.getGroundPosition)
     GROUND_SPOTS: 8,
 
     // Resident routine: an idle resident waits ROUTINE_WAIT_* seconds, then
     // picks one of these at random, by weight. A walk only starts while enough
     // others stay put (MIN_STILL, plus STILL_SLACK unless overdue)
-    ROUTINE_WAIT_MIN_SEC: 4.0,
-    ROUTINE_WAIT_MAX_SEC: 10.0,
+    ROUTINE_WAIT_MIN_SEC: 2.0,
+    ROUTINE_WAIT_MAX_SEC: 6.0,
     ROUTINE_WEIGHTS: {
-      pose: 4, // sit, lean, stretch...: see POSES
-      stroll: 2, // walk to another spot on its side
-      talk: 1.5, // gather a group and talk
-      centre: 0.6, // visit the plank centre, then carry on to either end
-      carry: 1, // take an item from the plank to the other end
-      look: 2 // stay idle and look around
+      pose: 2, // sit, stretch, hands on hips...: see POSES
+      yoga: 1.2, // a slow flow through YOGA_POSES
+      meditate: 1, // seated butterfly, breathing slowly
+      dance: 1.2,
+      stroll: 1.2, // walk to another spot on the plank
+      talk: 1.5, // gather a group of 2-3 and talk
+      spar: 0.9, // fetch a partner and sword fight
+      item: 2.5, // lean on, swim in, sit on or read an item
+      carry: 1.5, // pick an item up and take it off the plank
+      leave: 0.5, // walk off an end, or jump off, and fade away
+      look: 1 // stay idle and look around
     },
     MIN_STILL: 3,
     STILL_SLACK: 1,
+
+    // Activities held in place (state 'posing' with figure.pose set to the
+    // name), each for a random time in [min, max] seconds
+    ACTIVITY_SEC: {
+      pose: [3.0, 8.0],
+      yoga: [9.0, 16.0],
+      meditate: [8.0, 16.0],
+      dance: [6.0, 12.0],
+      spar: [6.0, 11.0],
+      item: [5.0, 11.0]
+    },
 
     // Talking: TALK_SIZE_* members face each other and take turns speaking
     TALK_SIZE_MIN: 2,
@@ -150,59 +177,69 @@
     TALK_MAX_SEC: 22.0,
     TALK_TURN_MIN_SEC: 1.2, // How long one member speaks before another does
     TALK_TURN_MAX_SEC: 3.2,
-    TALK_GATHER_MAX_SEC: 20.0, // Members not there by then are left out
+    TALK_GATHER_MAX_SEC: 15.0, // Members not there by then are left out
     // A group whose time is up keeps talking until another group is talking,
     // but no longer than this
     TALK_OVERTIME_MAX_SEC: 15.0,
+    TALK_SPACING: 0.05, // Gap between talkers standing side by side
 
-    // Plank centre visits: a spot within CENTRE_RANGE of the middle for
-    // CENTRE_STAY_* seconds, talking with another visitor there (chance
-    // CENTRE_TALK_CHANCE) or leaning on a large item (CENTRE_LEAN_CHANCE)
-    CENTRE_RANGE: 0.22,
-    CENTRE_STAY_MIN_SEC: 5.0,
-    CENTRE_STAY_MAX_SEC: 12.0,
-    CENTRE_TALK_CHANCE: 0.7,
-    CENTRE_LEAN_CHANCE: 0.6,
-    CENTRE_LEAN_RANGE: 0.5, // Furthest from the middle an item to lean on may lie
-    CENTRE_MAX_GAP_SEC: 35.0, // A visit is started once none has for this long
+    // Sword fights: a challenger waits en garde while its partner walks over to
+    // stand SPAR_GAP away; it gives up after SPAR_GATHER_MAX_SEC
+    SPAR_GAP: 0.085,
+    SPAR_GATHER_MAX_SEC: 12.0,
 
-    // Carrying: one item at a time, picked up only if the beam stays below
-    // CARRY_SAFE_FRACTION of the tipping angle for the whole trip, judged by the
-    // balance tilt (torque / PHYSICS.SPRING_K)
-    // (0.75 leaves room for a couple of walkers near the low end meanwhile)
+    // Items: a resident walks to an item lying on the plank and uses it: leans
+    // on it, swims in the coffee mug, sits on top of the book or reads the
+    // sticky note (see ITEM_USES, by WEIGHT_TIERS radius). One user per item.
+    // ITEM_MAX_GAP_SEC: a use is started once none has for this long
+    ITEM_MAX_GAP_SEC: 20.0,
+    LEAN_REACH: 0.025, // Gap between a leaner or reader and the item's edge
+    LEAN_POSE: 'leaning', // A name from POSE_SHAPES
+    // Items by radius in beam units (see WEIGHT_TIERS radiusNorm): small up to
+    // SMALL_ITEM_MAX_RADIUS (sticky note), large from LARGE_ITEM_MIN_RADIUS
+    // (book), medium between (coffee mug). A use is picked at random from the
+    // item's list
+    SMALL_ITEM_MAX_RADIUS: 0.05,
+    LARGE_ITEM_MIN_RADIUS: 0.075,
+    ITEM_USES: {
+      small: ['read', 'lean'],
+      medium: ['swim', 'swim', 'lean'],
+      large: ['sit-on', 'sit-on', 'lean']
+    },
+
+    // Carrying: a resident picks an item up, carries it overhead off the
+    // nearer plank end it can safely reach and fades away with it. One item at
+    // a time, and only if the beam stays below CARRY_SAFE_FRACTION of the
+    // tipping angle for the whole trip, judged by the balance tilt (torque /
+    // PHYSICS.SPRING_K). A carry starts once none has for CARRY_MAX_GAP_SEC
     CARRY_SAFE_FRACTION: 0.75,
     CARRY_REACH: 0.02, // Gap between carrier and item edge at pick-up
     CARRY_SPEED_FACTOR: 0.8,
-    CARRY_MAX_GAP_SEC: 35.0, // A carry is started once none has for this long
-    SET_DOWN_REACH: 0.02, // How far in front of itself a carrier sets an item down
+    CARRY_MAX_GAP_SEC: 25.0,
 
-    // Chance of jumping down rather than stepping down: for a commuter at its
-    // plank end, and for a resident leaving the plank (who takes off
-    // JUMP_TAKEOFF_DIST short of the end)
-    JUMP_CHANCE: 0.3,
+    // Leaving: a resident walks off the nearer end, or (JUMP_CHANCE) jumps off
+    // it toward the ground, fading out on the way; it takes off
+    // JUMP_TAKEOFF_DIST short of the end and aims JUMP_REACH past it
+    JUMP_CHANCE: 0.35,
     JUMP_UP_SPEED: 0.7, // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
-    JUMP_TAKEOFF_DIST: 0.1,
+    JUMP_TAKEOFF_DIST: 0.06,
+    JUMP_REACH: 0.2,
 
-    // Items on the plank, by radius in beam units (see WEIGHT_TIERS radiusNorm):
-    // up to SMALL_OBJECT_MAX_RADIUS is hopped over, from LARGE_OBJECT_MIN_RADIUS
-    // up can be leaned on, and anything between is walked past
-    SMALL_OBJECT_MAX_RADIUS: 0.05,
-    LARGE_OBJECT_MIN_RADIUS: 0.055,
-    HOP_CHANCE: 0.85, // Chance a walker on the plank hops a small item in its way
-    HOP_HEIGHT: 0.08, // Top of the hop above the wood, about one figure's height
-    HOP_CLEARANCE: 0.015, // Take-off and landing distance from the item's edge
-    LEAN_CHANCE: 0.5, // Chance a figure stopped on the plank leans on a large item just ahead
-    LEAN_REACH: 0.025, // Furthest it stands from the item's edge
-    LEAN_POSE: 'leaning', // A name from POSE_SHAPES
-    LEAN_DURATION_MIN_SEC: 2.0,
-    LEAN_DURATION_MAX_SEC: 5.0,
+    // A walker on the plank hops over every item in its way (HOP_CHANCE): up
+    // to HOP_HEIGHT plus HOP_HEIGHT_PER_RADIUS times the item's radius above
+    // the wood, at most HOP_MAX_HEIGHT, taking off HOP_CLEARANCE from its edge
+    HOP_CHANCE: 1,
+    HOP_HEIGHT: 0.03,
+    HOP_HEIGHT_PER_RADIUS: 1.8,
+    HOP_MAX_HEIGHT: 0.16,
+    HOP_CLEARANCE: 0.03,
 
     // Poses: residents hold a pose from POSES (state 'posing') as part of their
-    // routine; a centre visitor may hold one while it stays (chance POSE_CHANCE)
-    POSES: ['arms-up', 'leaning', 'hands-on-hips', 'sitting', 'arms-folded'],
-    POSE_CHANCE: 0.45,
-    POSE_DURATION_MIN_SEC: 3.0,
-    POSE_DURATION_MAX_SEC: 8.0,
+    // routine
+    POSES: ['arms-up', 'hands-on-hips', 'sitting', 'arms-folded'],
+    // Activities drawn as a sequence of keyframes (see Renderer), held as
+    // figure.pose with figure.poseTime left
+    ANIMATED: ['yoga', 'meditate', 'dance'],
 
     // How each pose is drawn. Angles are radians from straight down.
     //   arm    - [upper arm, forearm], positive swings away from the body
@@ -230,6 +267,17 @@
       GESTURE_PERIOD_SEC: 0.9,
       NOD_PERIOD_SEC: 1.1,
       NOD_SHIFT: 0.05 // Head dip, as a fraction of figure height
+    },
+
+    // Activities (drawing only), as keyframed figures (see Renderer FIGURE_RIGS)
+    ACTIVITY_MOTION: {
+      YOGA_HOLD_SEC: 3.2, // Each yoga pose is held this long...
+      YOGA_BLEND_SEC: 0.8, // ...then flows into the next over this long
+      BREATH_SEC: 4.0, // Slow breathing of a meditating figure
+      DANCE_BEAT_SEC: 0.42, // One dance move per beat
+      SPAR_CYCLE_SEC: 1.8, // Guard, one lunges, guard, the other lunges
+      SPAR_SHUFFLE: 0.22, // Back-and-forth footwork, in figure heights
+      SWIM_STROKE_SEC: 1.1 // One arm stroke each way
     },
 
     // Small movements of figures standing still (drawing only). Each figure has

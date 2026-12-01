@@ -586,9 +586,9 @@
 
     // The world shares the crowd's figures array, so the renderer draws the
     // silhouettes, a soft reset slides them off, and their weight counts once.
-    // A few residents start on each end; commute waves bring more while there
-    // is room, and those who arrive stay. A soft reset keeps the same crowd:
-    // those off the plank stay, and waves make up for those who slid off.
+    // A few residents start on each half of the plank; commute waves bring
+    // more while there is room, and those who arrive stay on the plank. A soft
+    // reset keeps the same crowd: waves make up for those who slid off.
     function resetCrowd() {
       if (!Mediocrity.Crowd || !state.physics) {
         return;
@@ -619,8 +619,9 @@
       return null;
     }
 
-    // Apply the crowd's pick-ups and set-downs, then keep each carried item
-    // (and its weight) with its carrier
+    // Apply the crowd's pick-ups and removals (a carrier has walked off the
+    // plank with its item and faded away), then keep each carried item (and
+    // its weight) with its carrier
     function syncCarriedObjects(world, crowd) {
       var Physics = Mediocrity.Physics;
       crowd.events.forEach(function (evt) {
@@ -628,8 +629,8 @@
           if (!Physics.pickUpObject(world, evt.objectId, evt.figureId)) {
             Mediocrity.Crowd.dropCarry(crowd, evt.figureId);
           }
-        } else if (evt.type === 'setdown') {
-          Physics.setDownObject(world, evt.objectId, evt.x);
+        } else if (evt.type === 'remove') {
+          Physics.removeObject(world, evt.objectId);
         }
       });
       crowd.events.length = 0;
@@ -665,7 +666,10 @@
         Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0, getPlankObjects(world));
         syncCarriedObjects(world, crowd);
       } else if (crowd) {
-        Mediocrity.Crowd.moveJumpers(crowd, dt); // Nobody hangs in mid-air
+        // Nobody hangs in mid-air, and those leaving finish fading away
+        crowd.events.length = 0;
+        Mediocrity.Crowd.moveJumpers(crowd, dt);
+        syncCarriedObjects(world, crowd);
       }
 
       Mediocrity.Physics.step(world, dt, crowd);
