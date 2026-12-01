@@ -128,7 +128,26 @@
     // Chance (0 to 1) of jumping off rather than staying on: for a commuter at a
     // plank end, and for a crosser when its stop on the plank ends
     JUMP_CHANCE: 0.3,
-    JUMP_UP_SPEED: 0.7 // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
+    JUMP_UP_SPEED: 0.7, // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
+
+    // Hangout: idle side members may stroll to another spot on their side or
+    // gather near the plank middle, stay a while, then settle back to idle
+    HANGOUT_WAIT_MIN_SEC: 4.0,
+    HANGOUT_WAIT_MAX_SEC: 12.0,
+    HANGOUT_CHANCE: 0.4, // Chance an idle member starts a hangout when its wait ends
+    HANGOUT_MIDDLE_CHANCE: 0.35, // Share of hangouts that gather at the plank middle
+    HANGOUT_MIDDLE_RANGE: 0.24, // Half-width around the plank centre for gathering
+    HANGOUT_STAY_MIN_SEC: 2.0,
+    HANGOUT_STAY_MAX_SEC: 6.0,
+
+    // Poses: idle side members (and figures pausing on the plank or staying in
+    // a hangout) may hold a pose from POSES for a random duration
+    POSES: ['arms-up', 'leaning', 'hands-on-hips', 'sitting', 'arms-folded'],
+    POSE_WAIT_MIN_SEC: 4.0,
+    POSE_WAIT_MAX_SEC: 12.0,
+    POSE_CHANCE: 0.45, // Chance of posing when the pose wait ends or on a stop
+    POSE_DURATION_MIN_SEC: 1.5,
+    POSE_DURATION_MAX_SEC: 4.5
   };
 
   var WEIGHT_TIERS = {

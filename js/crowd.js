@@ -7,14 +7,20 @@
   // 'plank'), kept in step with its x. offBeam is true for left and right.
   //
   // Movement depends on state:
-  //   walking  - moves, turns around at either plank end
-  //   leaving  - walks to a plank end, then jumps off (chance JUMP_CHANCE) and
-  //              stands on the ground there, or turns back as 'walking'
-  //   idle     - waits on a side, then crosses (see below)
-  //   crossing - walks to its spot on the other side, then is idle again
-  //   on-plank - stands where it stopped while crossing, then walks on or jumps
-  //   jumping  - flies off the plank, then is idle on the side it landed on
-  //   standing - update() does not move them
+  //   walking     - moves, turns around at either plank end
+  //   leaving     - walks to a plank end, then jumps off (chance JUMP_CHANCE) and
+  //                 stands on the ground there, or turns back as 'walking'
+  //   idle        - waits on a side, then crosses, hangs out, or poses (see below)
+  //   crossing    - walks to its spot on the other side, then is idle again
+  //   on-plank    - stands where it stopped while crossing (may hold a pose),
+  //                 then walks on or jumps
+  //   hanging-out - walks to and stays at another spot on its side or gathered
+  //                 near the plank middle (may hold a pose while staying), then
+  //                 returns to idle on its side
+  //   posing      - holds a random pose (figure.pose from Config.CROWD.POSES)
+  //                 for a random duration, then returns to idle
+  //   jumping     - flies off the plank, then is idle on the side it landed on
+  //   standing    - update() does not move them
   // A figure on the plank weighs on the beam unless it is jumping. Figures in
   // any unlisted state (physics.js sets 'sliding' during a soft reset) are left
   // alone and not counted in the mass readouts.
@@ -56,6 +62,28 @@
   // walks on if the landing spot is not clear or someone else is in the air.
   // While anyone is in the air, nobody sets off, queues up or starts a wave.
   // Only a landed member has a height (y), until it steps onto the plank.
+  //
+  // Hangout: while an idle side member is not ready to cross (restTime > 0 and
+  // not queued), it waits HANGOUT_WAIT_* seconds and with chance HANGOUT_CHANCE
+  // enters state 'hanging-out' (figure.hangout):
+  //   - side hangout: walks within the clear interval between its neighbours on
+  //     the same side (nearer the plank or further from it), stays HANGOUT_STAY_*
+  //     seconds, then returns to 'idle' at the new spot
+  //   - plank-middle gathering (chance HANGOUT_MIDDLE_CHANCE): when the plank is
+  //     free of crossers, commuters, walkers and due waves, the front-most member
+  //     on a side may walk to a clear spot within HANGOUT_MIDDLE_RANGE of the
+  //     plank centre, stay HANGOUT_STAY_* seconds, then walk back to its home
+  //     side and return to 'idle'. Left-side gatherers always stay left of
+  //     right-side gatherers, occupancy counts against MAX_ON_PLANK, return spots
+  //     stay reserved on the home side, and crossings/waves wait until gatherers
+  //     return. No passing and MIN_SPACING always hold.
+  //
+  // Poses: while idle on a side (not ready to cross), a member waits POSE_WAIT_*
+  // seconds and with chance POSE_CHANCE enters state 'posing' with figure.pose
+  // chosen from Config.CROWD.POSES, held for POSE_DURATION_* seconds before
+  // returning to 'idle'. Figures paused in 'on-plank' or staying in 'hanging-out'
+  // may also hold figure.pose (without changing state), cleared when the pose
+  // ends or when they resume moving.
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -65,6 +93,8 @@
     WALKING: 'walking',
     CROSSING: 'crossing',
     ON_PLANK: 'on-plank',
+    HANGING_OUT: 'hanging-out',
+    POSING: 'posing',
     JUMPING: 'jumping',
     STANDING: 'standing',
     LEAVING: 'leaving'
@@ -82,6 +112,8 @@
     STATES.WALKING,
     STATES.CROSSING,
     STATES.ON_PLANK,
+    STATES.HANGING_OUT,
+    STATES.POSING,
     STATES.STANDING,
     STATES.LEAVING
   ];
@@ -138,15 +170,85 @@
     return randomBetween(rng, Config.CROWD.CROSS_WAIT_MIN_SEC, Config.CROWD.CROSS_WAIT_MAX_SEC);
   }
 
+  function nextHangoutWait(rng) {
+    return randomBetween(rng, Config.CROWD.HANGOUT_WAIT_MIN_SEC, Config.CROWD.HANGOUT_WAIT_MAX_SEC);
+  }
+
+  function nextHangoutStay(rng) {
+    return randomBetween(rng, Config.CROWD.HANGOUT_STAY_MIN_SEC, Config.CROWD.HANGOUT_STAY_MAX_SEC);
+  }
+
+  function nextPoseWait(rng) {
+    return randomBetween(rng, Config.CROWD.POSE_WAIT_MIN_SEC, Config.CROWD.POSE_WAIT_MAX_SEC);
+  }
+
+  function nextPoseDuration(rng) {
+    return randomBetween(rng, Config.CROWD.POSE_DURATION_MIN_SEC, Config.CROWD.POSE_DURATION_MAX_SEC);
+  }
+
+  function randomPose(rng) {
+    var poses = Config.CROWD.POSES;
+    if (!poses || poses.length === 0) {
+      return null;
+    }
+    return poses[Math.floor(rng() * poses.length)];
+  }
+
   // True from setting off until arrival, including any stop on the plank
   function isInTransit(figure) {
     return (figure.state === STATES.CROSSING || figure.state === STATES.ON_PLANK) &&
       isFiniteNumber(figure.targetX);
   }
 
+  // Active side-spot hangout (a figure merely spawned as 'hanging-out' is not)
+  function isSideHangout(figure) {
+    return figure.state === STATES.HANGING_OUT && Boolean(figure.hangout) &&
+      figure.hangout.kind === 'side';
+  }
+
+  // Active plank-middle hangout: walking in, staying at the middle, or returning
+  function isPlankHangout(figure) {
+    return figure.state === STATES.HANGING_OUT && Boolean(figure.hangout) &&
+      figure.hangout.kind === 'middle';
+  }
+
+  function isHangoutStaying(figure) {
+    return figure.state === STATES.HANGING_OUT && Boolean(figure.hangout) &&
+      figure.hangout.phase === 'staying';
+  }
+
+  function clearPose(figure) {
+    delete figure.pose;
+    delete figure.poseTime;
+    delete figure.poseChecked;
+  }
+
+  function clearHangout(figure) {
+    delete figure.hangout;
+    delete figure.targetX;
+  }
+
   // In the middle of a jump (a figure merely spawned as 'jumping' is not)
   function isAirborne(figure) {
     return figure.state === STATES.JUMPING && Boolean(figure.jump);
+  }
+
+  // Nearest non-leaving, non-airborne figure ahead of figure in direction, or null
+  function findNearestAhead(crowd, figure, direction) {
+    var nearest = null;
+    var bestDist = Infinity;
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var other = crowd.figures[i];
+      if (other === figure || other.state === STATES.LEAVING || isAirborne(other)) {
+        continue;
+      }
+      var dist = (other.x - figure.x) * direction;
+      if (dist > -EPSILON && dist < bestDist) {
+        bestDist = dist;
+        nearest = other;
+      }
+    }
+    return nearest;
   }
 
   // Direction of travel for a crossing that starts on that side
@@ -182,10 +284,17 @@
     }
   }
 
-  // Side members on the plank or committed to it: set off, not yet off the far edge
+  // Side members on the plank or committed to it: crossers from setting off until
+  // stepping off the far edge, plus plank-middle gatherers until back on their side
   function getOccupancy(crowd) {
     return crowd.figures.filter(function (figure) {
-      return isInTransit(figure) && figure.side !== getSide(figure.targetX);
+      if (isInTransit(figure) && figure.side !== getSide(figure.targetX)) {
+        return true;
+      }
+      if (isPlankHangout(figure)) {
+        return figure.hangout.phase !== 'returning' || figure.side !== figure.hangout.homeSide;
+      }
+      return false;
     }).length;
   }
 
@@ -294,6 +403,21 @@
         if (getSide(figure.targetX) === side) {
           taken = Math.min(taken, getSideOffset(figure.targetX, side));
         }
+      } else if (isPlankHangout(figure)) {
+        if (figure.hangout.phase === 'returning' && isFiniteNumber(figure.targetX) &&
+            getSide(figure.targetX) === side) {
+          taken = Math.min(taken, getSideOffset(figure.targetX, side));
+        }
+        if (figure.side === side) {
+          taken = Math.min(taken, getSideOffset(figure.x, side));
+        }
+      } else if (isSideHangout(figure)) {
+        if (figure.side === side) {
+          taken = Math.min(taken, getSideOffset(figure.x, side));
+          if (isFiniteNumber(figure.targetX) && getSide(figure.targetX) === side) {
+            taken = Math.min(taken, getSideOffset(figure.targetX, side));
+          }
+        }
       } else if (figure.state !== STATES.LEAVING && figure.side === side) {
         taken = Math.min(taken, getSideOffset(figure.x, side));
       }
@@ -310,7 +434,9 @@
       if (other === jumper || other.state === STATES.LEAVING) {
         return true;
       }
-      var end = isInTransit(other) ? other.targetX : other.x;
+      var hasTarget = isInTransit(other) ||
+        (other.state === STATES.HANGING_OUT && isFiniteNumber(other.targetX));
+      var end = hasTarget ? other.targetX : other.x;
       var gap = Math.max(Math.min(other.x, end) - x, x - Math.max(other.x, end));
       return gap >= Config.CROWD.MIN_SPACING - EPSILON;
     });
@@ -553,7 +679,7 @@
       return figure.state === STATES.WALKING || (figure.side === SIDES.PLANK &&
         !isInTransit(figure) && figure.state !== STATES.LEAVING);
     });
-    if (!turn || blocked || crowd.figures.some(isAirborne)) {
+    if (!turn || blocked || crowd.figures.some(isAirborne) || crowd.figures.some(isPlankHangout)) {
       return null;
     }
 
@@ -603,8 +729,8 @@
   }
 
   // Run the wave timer and put any members now due at the beam centre. A due
-  // wave is held while any side member is on its way across (stops included) or
-  // in the air, or while the next crossing goes first.
+  // wave is held while any side member is on its way across (stops included),
+  // gathering at the plank middle or in the air, or while the next crossing goes first.
   function updateWaves(crowd, dt, nextCrossing) {
     var pending = crowd.pending;
     var i;
@@ -616,7 +742,8 @@
     // At most one new wave per step, so a long dt cannot pile waves up
     crowd.timeToNextWave -= dt;
     if (crowd.timeToNextWave <= 0 && !crowd.figures.some(isInTransit) &&
-        !crowd.figures.some(isAirborne) && isWaveFirst(crowd, nextCrossing)) {
+        !crowd.figures.some(isAirborne) && !crowd.figures.some(isPlankHangout) &&
+        isWaveFirst(crowd, nextCrossing)) {
       queueWave(crowd);
       crowd.timeToNextWave = nextWaveInterval(crowd.rng);
     }
@@ -626,6 +753,437 @@
         spawn(crowd, { direction: pending[i].direction, state: STATES.LEAVING });
         pending.splice(i, 1);
         i--;
+      }
+    }
+  }
+
+  // Advance side and plank-middle hangouts: count down stays, walk toward
+  // hangout spots without passing or overlapping, and return gatherers home
+  function moveHangouts(crowd, dt) {
+    var i;
+    var figure;
+
+    // 1. Tick staying timers before newly arriving walkers settle
+    for (i = 0; i < crowd.figures.length; i++) {
+      figure = crowd.figures[i];
+      if (!isHangoutStaying(figure)) {
+        continue;
+      }
+      figure.hangout.stayTime -= dt;
+      if (figure.hangout.kind === 'side' && figure.hangout.stayTime <= 0) {
+        figure.state = STATES.IDLE;
+        clearHangout(figure);
+        clearPose(figure);
+        figure.hangoutWait = nextHangoutWait(crowd.rng);
+      }
+    }
+
+    // 2. Walk side hangouts, leader-first per direction
+    var dirs = [1, -1];
+    for (var d = 0; d < dirs.length; d++) {
+      var dir = dirs[d];
+      var walkers = sortLeaderFirst(crowd.figures.filter(function (f) {
+        return isSideHangout(f) && f.hangout.phase === 'walking' &&
+          f.direction === dir && isFiniteNumber(f.targetX);
+      }), dir);
+
+      for (i = 0; i < walkers.length; i++) {
+        figure = walkers[i];
+        var limit = stopBehind(figure.targetX, findNearestAhead(crowd, figure, dir), dir);
+        walkToward(figure, limit, dir, dt);
+        if ((figure.targetX - figure.x) * dir <= EPSILON) {
+          figure.x = figure.targetX;
+          delete figure.targetX;
+          figure.direction = getCrossDirection(figure.hangout.homeSide);
+          figure.hangout.phase = 'staying';
+          syncSide(figure);
+        } else if ((limit - figure.x) * dir <= EPSILON) {
+          // Blocked by a neighbour before reaching targetX: settle here
+          delete figure.targetX;
+          figure.direction = getCrossDirection(figure.hangout.homeSide);
+          figure.hangout.phase = 'staying';
+          syncSide(figure);
+        }
+      }
+    }
+
+    // 3. Walk plank-middle gatherers inward, then return finished ones home in
+    // closest-to-homeSide order so returners never pass each other
+    var sides = [SIDES.LEFT, SIDES.RIGHT];
+    for (var s = 0; s < sides.length; s++) {
+      var homeSide = sides[s];
+      var inward = getCrossDirection(homeSide);
+      var returnDir = -inward;
+
+      var incoming = sortLeaderFirst(crowd.figures.filter(function (f) {
+        return isPlankHangout(f) && f.hangout.homeSide === homeSide &&
+          f.hangout.phase === 'walking' && isFiniteNumber(f.targetX);
+      }), inward);
+
+      for (i = 0; i < incoming.length; i++) {
+        figure = incoming[i];
+        var inLimit = stopBehind(figure.targetX, findNearestAhead(crowd, figure, inward), inward);
+        walkToward(figure, inLimit, inward, dt);
+        if ((figure.targetX - figure.x) * inward <= EPSILON) {
+          figure.x = figure.targetX;
+          delete figure.targetX;
+          figure.hangout.phase = 'staying';
+          syncSide(figure);
+        }
+      }
+
+      var group = sortLeaderFirst(crowd.figures.filter(function (f) {
+        return isPlankHangout(f) && f.hangout.homeSide === homeSide;
+      }), returnDir);
+
+      var canReturn = true;
+      for (i = 0; i < group.length; i++) {
+        figure = group[i];
+        if (figure.hangout.phase === 'staying') {
+          if (canReturn && figure.hangout.stayTime <= 0) {
+            var offset = getFreeOffset(crowd, homeSide);
+            if (offset !== null) {
+              figure.targetX = getSideX(homeSide, offset);
+              figure.direction = returnDir;
+              figure.hangout.phase = 'returning';
+              clearPose(figure);
+            } else {
+              canReturn = false;
+            }
+          } else {
+            canReturn = false;
+          }
+        } else if (figure.hangout.phase === 'walking') {
+          canReturn = false;
+        }
+
+        if (figure.hangout.phase === 'returning' && isFiniteNumber(figure.targetX)) {
+          var outLimit = stopBehind(figure.targetX, findNearestAhead(crowd, figure, returnDir), returnDir);
+          walkToward(figure, outLimit, returnDir, dt);
+          if ((figure.targetX - figure.x) * returnDir <= EPSILON) {
+            figure.x = figure.targetX;
+            clearHangout(figure);
+            clearPose(figure);
+            figure.direction = inward;
+            figure.state = STATES.IDLE;
+            figure.hangoutWait = nextHangoutWait(crowd.rng);
+            syncSide(figure);
+          }
+        }
+      }
+    }
+  }
+
+  // True when both front spots are blocked and makeRoom needs the receiving side
+  // to step back
+  function needsRoomForTurn(crowd, turn) {
+    return Boolean(turn && !crowd.figures.some(isInTransit) && !crowd.figures.some(isAirborne) &&
+      !crowd.figures.some(isPlankHangout) &&
+      getFreeOffset(crowd, SIDES.LEFT) === null && getFreeOffset(crowd, SIDES.RIGHT) === null);
+  }
+
+  // End poses and side hangouts on the receiving side before makeRoom runs so
+  // every member there steps back together without passing
+  function clearRoomForTurn(crowd, turn) {
+    if (!needsRoomForTurn(crowd, turn)) {
+      return;
+    }
+    var side = turn.side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.side === side && (figure.state === STATES.POSING || isSideHangout(figure))) {
+        figure.state = STATES.IDLE;
+        clearPose(figure);
+        clearHangout(figure);
+        figure.direction = getCrossDirection(side);
+        figure.hangoutWait = nextHangoutWait(crowd.rng);
+        figure.poseWait = nextPoseWait(crowd.rng);
+      }
+    }
+  }
+
+  // True if figure is the non-leaving, non-airborne member nearest the plank on side
+  function isFrontOnSide(crowd, figure, side) {
+    var myOffset = getSideOffset(figure.x, side);
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var other = crowd.figures[i];
+      if (other === figure || other.state === STATES.LEAVING || isAirborne(other) || other.side !== side) {
+        continue;
+      }
+      if (getSideOffset(other.x, side) < myOffset - EPSILON) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Whether figure on side may walk onto the plank to gather at the middle
+  function canStartMiddleHangout(crowd, figure, side, turn, nextCrossing) {
+    if (nextCrossing || needsRoomForTurn(crowd, turn) ||
+        crowd.timeToNextWave <= 0 || crowd.pending.length > 0 ||
+        getOccupancy(crowd) >= Config.CROWD.MAX_ON_PLANK ||
+        crowd.figures.some(isInTransit) || crowd.figures.some(isAirborne) ||
+        crowd.figures.some(isWalkerOrCommuter)) {
+      return false;
+    }
+    var blocked = crowd.figures.some(function (other) {
+      return (other.side === SIDES.PLANK && !isPlankHangout(other)) ||
+        (isPlankHangout(other) && other.hangout.homeSide === side && other.hangout.phase === 'returning');
+    });
+    return !blocked && isFrontOnSide(crowd, figure, side);
+  }
+
+  // Pick a clear x near the plank middle for figure entering from side, keeping
+  // MIN_SPACING and left-home gatherers strictly left of right-home gatherers
+  function pickMiddleSpot(crowd, figure, side) {
+    var settings = Config.CROWD;
+    var spacing = settings.MIN_SPACING;
+    var middle = (settings.PLANK_LEFT_X + settings.PLANK_RIGHT_X) / 2;
+    var maxHalf = (settings.PLANK_RIGHT_X - settings.PLANK_LEFT_X) / 2 - spacing;
+    var halfWidth = Math.max(0, Math.min(settings.HANGOUT_MIDDLE_RANGE, maxHalf));
+    var minX = middle - halfWidth;
+    var maxX = middle + halfWidth;
+    var inward = getCrossDirection(side);
+    var gatherers = crowd.figures.filter(isPlankHangout);
+
+    for (var i = 0; i < gatherers.length; i++) {
+      var other = gatherers[i];
+      var otherSpot = isFiniteNumber(other.targetX) ? other.targetX : other.x;
+      if (other.hangout.homeSide === side) {
+        if ((other.x - figure.x) * inward < spacing - EPSILON) {
+          return null;
+        }
+        if (side === SIDES.LEFT) {
+          maxX = Math.min(maxX, otherSpot - spacing);
+        } else {
+          minX = Math.max(minX, otherSpot + spacing);
+        }
+      } else if (side === SIDES.LEFT) {
+        var otherLeft = isFiniteNumber(other.targetX) ? Math.min(other.x, other.targetX) : other.x;
+        maxX = Math.min(maxX, otherLeft - spacing);
+      } else {
+        var otherRight = isFiniteNumber(other.targetX) ? Math.max(other.x, other.targetX) : other.x;
+        minX = Math.max(minX, otherRight + spacing);
+      }
+    }
+
+    if (minX > maxX + EPSILON) {
+      return null;
+    }
+    if (gatherers.length === 0) {
+      return randomBetween(crowd.rng, middle - halfWidth * 0.5, middle + halfWidth * 0.5);
+    }
+    if (side === SIDES.LEFT) {
+      return randomBetween(crowd.rng, Math.max(minX, maxX - spacing * 2), maxX);
+    }
+    return randomBetween(crowd.rng, minX, Math.min(maxX, minX + spacing * 2));
+  }
+
+  // Pick a clear spot on side (nearer the plank or further from it) without
+  // passing or overlapping neighbours, reserving room for returning gatherers
+  function pickSideSpot(crowd, figure, side) {
+    var spacing = Config.CROWD.MIN_SPACING;
+    if (crowd.figures.some(isAirborne)) {
+      return null;
+    }
+
+    var outCount = 0;
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var other = crowd.figures[i];
+      if (isInTransit(other) && getSide(other.targetX) === side) {
+        return null;
+      }
+      if (isPlankHangout(other) && other.hangout.homeSide === side) {
+        if (other.hangout.phase === 'returning') {
+          return null;
+        }
+        outCount++;
+      }
+    }
+
+    var myOffset = getSideOffset(figure.x, side);
+    // Keep at least the front-most arrival spot (1 * spacing) free on the side
+    var low = Math.max((outCount + 1) * spacing, 2 * spacing);
+    var high = getSideDepth();
+
+    for (var j = 0; j < crowd.figures.length; j++) {
+      var peer = crowd.figures[j];
+      if (peer === figure || peer.state === STATES.LEAVING || isAirborne(peer)) {
+        continue;
+      }
+      var hasPeerOnSide = peer.side === side;
+      var hasTargetOnSide = isFiniteNumber(peer.targetX) && getSide(peer.targetX) === side;
+      if (!hasPeerOnSide && !hasTargetOnSide) {
+        continue;
+      }
+
+      var curOff = hasPeerOnSide ? getSideOffset(peer.x, side) : getSideOffset(peer.targetX, side);
+      var tgtOff = hasTargetOnSide ? getSideOffset(peer.targetX, side) : curOff;
+      var peerMin = Math.min(curOff, tgtOff);
+      var peerMax = Math.max(curOff, tgtOff);
+
+      if (peerMax <= myOffset + EPSILON) {
+        low = Math.max(low, peerMax + spacing);
+      } else if (peerMin >= myOffset - EPSILON) {
+        high = Math.min(high, peerMin - spacing);
+      } else {
+        return null;
+      }
+    }
+
+    if (high - low <= EPSILON) {
+      return null;
+    }
+    var targetOffset = randomBetween(crowd.rng, low, high);
+    if (Math.abs(targetOffset - myOffset) <= EPSILON) {
+      return null;
+    }
+    return getSideX(side, targetOffset);
+  }
+
+  // Decide whether idle side members start a side or plank-middle hangout
+  function startHangouts(crowd, dt, turn, nextCrossing) {
+    var settings = Config.CROWD;
+    var makingRoomSide = needsRoomForTurn(crowd, turn)
+      ? (turn.side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT)
+      : null;
+
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.state !== STATES.IDLE || figure.side === SIDES.PLANK) {
+        continue;
+      }
+      if (!isFiniteNumber(figure.hangoutWait)) {
+        figure.hangoutWait = nextHangoutWait(crowd.rng);
+      }
+      if (!(figure.restTime > 0) || figure.queued || figure.side === makingRoomSide) {
+        continue;
+      }
+      figure.hangoutWait -= dt;
+      if (figure.hangoutWait > 0) {
+        continue;
+      }
+      figure.hangoutWait = nextHangoutWait(crowd.rng);
+      if (crowd.rng() >= settings.HANGOUT_CHANCE) {
+        continue;
+      }
+
+      var side = figure.side;
+      var middleX = null;
+      if (crowd.rng() < settings.HANGOUT_MIDDLE_CHANCE &&
+          canStartMiddleHangout(crowd, figure, side, turn, nextCrossing)) {
+        middleX = pickMiddleSpot(crowd, figure, side);
+      }
+
+      if (middleX !== null) {
+        figure.state = STATES.HANGING_OUT;
+        figure.direction = getCrossDirection(side);
+        figure.targetX = middleX;
+        figure.hangout = {
+          kind: 'middle',
+          homeSide: side,
+          phase: 'walking',
+          stayTime: nextHangoutStay(crowd.rng)
+        };
+        delete figure.hangoutWait;
+        continue;
+      }
+
+      var sideX = pickSideSpot(crowd, figure, side);
+      if (sideX !== null) {
+        figure.state = STATES.HANGING_OUT;
+        figure.direction = sideX > figure.x ? 1 : -1;
+        figure.targetX = sideX;
+        figure.hangout = {
+          kind: 'side',
+          homeSide: side,
+          phase: 'walking',
+          stayTime: nextHangoutStay(crowd.rng)
+        };
+        delete figure.hangoutWait;
+      }
+    }
+  }
+
+  // Count down active poses and clean up stale pose/idle waits on moving figures
+  function updateActivePoses(crowd, dt) {
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.state === STATES.POSING) {
+        if (!figure.pose) {
+          figure.pose = randomPose(crowd.rng);
+        }
+        if (!isFiniteNumber(figure.poseTime)) {
+          figure.poseTime = nextPoseDuration(crowd.rng);
+        }
+        figure.poseTime -= dt;
+        if (!figure.pose || figure.poseTime <= 0) {
+          figure.state = STATES.IDLE;
+          clearPose(figure);
+          figure.poseWait = nextPoseWait(crowd.rng);
+        }
+      } else if (figure.state === STATES.ON_PLANK || isHangoutStaying(figure)) {
+        if (figure.pose) {
+          figure.poseTime -= dt;
+          if (figure.poseTime <= 0) {
+            delete figure.pose;
+            delete figure.poseTime;
+          }
+        }
+      } else {
+        if (figure.pose || isFiniteNumber(figure.poseTime) || figure.poseChecked) {
+          clearPose(figure);
+        }
+        if (figure.state !== STATES.IDLE) {
+          delete figure.poseWait;
+          delete figure.hangoutWait;
+        }
+      }
+    }
+  }
+
+  // Start new poses for idle side members (state 'posing') and for figures
+  // pausing on the plank or staying in a hangout (figure.pose field)
+  function startPoses(crowd, dt, turn) {
+    var settings = Config.CROWD;
+    var makingRoomSide = needsRoomForTurn(crowd, turn)
+      ? (turn.side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT)
+      : null;
+
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.state === STATES.IDLE && figure.side !== SIDES.PLANK) {
+        if (!isFiniteNumber(figure.poseWait)) {
+          figure.poseWait = nextPoseWait(crowd.rng);
+        }
+        if (!(figure.restTime > 0) || figure.queued || figure.side === makingRoomSide) {
+          continue;
+        }
+        figure.poseWait -= dt;
+        if (figure.poseWait > 0) {
+          continue;
+        }
+        if (crowd.rng() < settings.POSE_CHANCE) {
+          var pose = randomPose(crowd.rng);
+          if (pose) {
+            figure.state = STATES.POSING;
+            figure.pose = pose;
+            figure.poseTime = nextPoseDuration(crowd.rng);
+            delete figure.poseWait;
+            continue;
+          }
+        }
+        figure.poseWait = nextPoseWait(crowd.rng);
+      } else if ((figure.state === STATES.ON_PLANK || isHangoutStaying(figure)) &&
+          !figure.pose && !figure.poseChecked) {
+        figure.poseChecked = true;
+        if (crowd.rng() < settings.POSE_CHANCE) {
+          var stopPose = randomPose(crowd.rng);
+          if (stopPose) {
+            figure.pose = stopPose;
+            figure.poseTime = nextPoseDuration(crowd.rng);
+          }
+        }
       }
     }
   }
@@ -664,19 +1222,27 @@
       syncSide(figure);
     }
 
+    var hadAirborne = crowd.figures.some(isAirborne);
     updateWaits(crowd, dt);
     // Before moveCrossers, so a jump that starts now begins at its take-off point
     moveJumpers(crowd, dt);
     endCommutes(crowd, theta);
     moveCrossers(crowd, dt, theta);
+    moveHangouts(crowd, dt);
+    updateActivePoses(crowd, dt);
     var turn = getTurn(crowd);
     moveQueue(crowd, dt, turn);
-    makeRoom(crowd, dt, turn);
+    if (!hadAirborne) {
+      clearRoomForTurn(crowd, turn);
+      makeRoom(crowd, dt, turn);
+    }
     var nextCrossing = getNextCrossing(crowd, turn);
 
     // After movement, so new arrivals start at the centre
     updateWaves(crowd, dt, nextCrossing);
     startCrossing(crowd, nextCrossing);
+    startPoses(crowd, dt, turn);
+    startHangouts(crowd, dt, turn, nextCrossing);
 
     return crowd;
   }
