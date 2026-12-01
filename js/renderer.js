@@ -1460,7 +1460,10 @@
 
   // States in which a figure past a plank end stands on the ground. Commuters
   // ('walking', 'leaving') and soft-reset sliders stay in line with the beam.
-  var GROUNDED_STATES = ['idle', 'crossing', 'standing'];
+  var GROUNDED_STATES = ['idle', 'crossing', 'standing', 'hanging-out', 'posing'];
+
+  // No idle movement: walkers, jumpers and soft-reset sliders
+  var NO_MOTION = { sway: 0, bob: 0, arm: 0, look: 0 };
 
   function lerp(from, to, t) {
     return from * (1 - t) + to * t; // Exact at both ends
@@ -1529,55 +1532,125 @@
     };
   }
 
-  // One straight limb hanging from (0, topY), angled from vertical
-  function traceLimb(ctx, topY, length, angle) {
-    ctx.moveTo(0, topY);
-    ctx.lineTo(Math.sin(angle) * length, topY + Math.cos(angle) * length);
+  // Offsets for a figure standing still. seed sets its own phase and pace
+  function getIdleMotion(seed, elapsed) {
+    var cfg = Config.CROWD.IDLE_MOTION;
+    var t = elapsed * (1 + (hashUnit(seed + 0.17) * 2 - 1) * cfg.RATE_JITTER);
+
+    function wave(periodSec, channel) {
+      return Math.sin((t / periodSec + hashUnit(seed + channel)) * Math.PI * 2);
+    }
+
+    // u runs from 0 to 1 while the figure looks around, and is above 1 otherwise
+    var cycle = t / cfg.LOOK_PERIOD_SEC + hashUnit(seed + 0.71);
+    var u = (cycle - Math.floor(cycle)) * cfg.LOOK_PERIOD_SEC / cfg.LOOK_DURATION_SEC;
+    // Flattened sine: the head turns, holds a moment, then swings the other way
+    var look = u < 1 ? clamp(Math.sin(u * Math.PI * 2) * 1.8, -1, 1) : 0;
+
+    return {
+      sway: wave(cfg.SWAY_PERIOD_SEC, 0.31) * cfg.SWAY_RAD,
+      bob: wave(cfg.BREATH_PERIOD_SEC, 0.47) * cfg.BREATH_BOB,
+      arm: wave(cfg.ARM_PERIOD_SEC, 0.59) * cfg.ARM_SHUFFLE_RAD,
+      look: look * cfg.LOOK_SHIFT
+    };
   }
 
-  // h is the figure height in px; swing is the walking leg angle, or null to stand
-  function drawSilhouetteFigure(ctx, h, swing) {
+  // One limb of two equal segments, each angled from straight down. Equal angles
+  // give a straight limb
+  function traceLimb(ctx, x, y, segment, upper, lower) {
+    var jointX = x + Math.sin(upper) * segment;
+    var jointY = y + Math.cos(upper) * segment;
+    ctx.moveTo(x, y);
+    ctx.lineTo(jointX, jointY);
+    ctx.lineTo(jointX + Math.sin(lower) * segment, jointY + Math.cos(lower) * segment);
+  }
+
+  // h is the figure height in px. figure: { swing, pose, facing, motion }, where
+  // swing is the walking leg angle (null to stand still), pose a name from
+  // Config.CROWD.POSE_SHAPES or null, and facing -1 or 1
+  function drawSilhouetteFigure(ctx, h, figure) {
+    var shapes = Config.CROWD.POSE_SHAPES;
+    var swing = figure.swing;
     var walking = swing !== null;
+    var shape = (!walking && shapes[figure.pose]) || shapes.stand;
+    var seated = Boolean(shape.thighs);
+    var facing = figure.facing;
+    var motion = figure.motion;
     var legLength = h * 0.38;
     var legWidth = Math.max(1.6, h * 0.11);
-    var legAngle = walking ? swing : 0.22;
-    var armAngle = walking ? -swing * 0.9 : 0.5;
+    var footY = -legWidth * 0.5;
 
-    // The hip dips as the legs spread, so the feet stay on the surface
-    var hipY = -legLength * Math.cos(legAngle) - legWidth * 0.5;
-    var shoulderY = hipY - h * 0.22;
+    var hipX = 0;
+    var hipY = footY; // Seated: the hips rest on the surface
+    var leftLeg = 0;
+    var rightLeg = 0;
+    if (!seated) {
+      var slant = walking ? 0 : -(shape.slant || 0) * facing;
+      var spread = walking ? swing : shape.leg;
+      leftLeg = slant - spread;
+      rightLeg = slant + spread;
+      // The hip dips as the legs spread, so the feet stay on the surface
+      var drop = legLength * Math.cos(Math.max(Math.abs(leftLeg), Math.abs(rightLeg)));
+      hipY = footY - drop;
+      // Keeps the feet centred under the figure when both legs slant one way
+      hipX = -(Math.tan(leftLeg) + Math.tan(rightLeg)) * drop * 0.5;
+    }
+
+    var lean = (shape.lean || 0) * facing + motion.sway;
+    var torso = h * (0.22 + motion.bob);
+    var neck = h * 0.22;
+    var shoulderX = hipX + Math.sin(lean) * torso;
+    var shoulderY = hipY - Math.cos(lean) * torso;
 
     ctx.lineWidth = legWidth;
     ctx.beginPath();
-    traceLimb(ctx, hipY, legLength, legAngle);
-    traceLimb(ctx, hipY, legLength, -legAngle);
+    if (seated) {
+      for (var i = 0; i < shape.thighs.length; i++) {
+        // The shin mirrors the thigh, so the foot comes down level with the hip
+        var thigh = shape.thighs[i] * facing;
+        traceLimb(ctx, hipX, hipY, legLength * 0.5, thigh, Math.PI * facing - thigh);
+      }
+    } else {
+      ctx.moveTo(hipX + Math.tan(rightLeg) * (footY - hipY), footY);
+      ctx.lineTo(hipX, hipY);
+      ctx.lineTo(hipX + Math.tan(leftLeg) * (footY - hipY), footY);
+    }
     ctx.stroke();
 
-    // Arms
+    // Arms: mirrored left and right, except seated, where both reach forward
+    var upperArm = walking ? -swing * 0.9 : shape.arm[0];
+    var foreArm = walking ? -swing * 0.9 : shape.arm[1];
+    var rightSide = seated ? facing : 1;
+    var leftSide = seated ? facing * 0.75 : -1;
     ctx.lineWidth = Math.max(1.3, h * 0.085);
     ctx.beginPath();
-    traceLimb(ctx, shoulderY, h * 0.29, armAngle);
-    traceLimb(ctx, shoulderY, h * 0.29, -armAngle);
+    traceLimb(ctx, shoulderX, shoulderY, h * 0.145,
+      upperArm * rightSide + motion.arm, foreArm * rightSide + motion.arm);
+    traceLimb(ctx, shoulderX, shoulderY, h * 0.145,
+      upperArm * leftSide + motion.arm, foreArm * leftSide + motion.arm);
     ctx.stroke();
 
     // Body
     ctx.lineWidth = Math.max(2.4, h * 0.19);
     ctx.beginPath();
-    ctx.moveTo(0, hipY);
-    ctx.lineTo(0, shoulderY);
+    ctx.moveTo(hipX, hipY);
+    ctx.lineTo(shoulderX, shoulderY);
     ctx.stroke();
 
     // Head
     ctx.beginPath();
-    ctx.arc(0, shoulderY - h * 0.22, h * 0.13, 0, Math.PI * 2);
+    ctx.arc(shoulderX + Math.sin(lean) * neck + motion.look * h,
+      shoulderY - Math.cos(lean) * neck, h * 0.13, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  function drawCrowd(ctx, layout, physics, palette) {
+  // elapsed (optional): seconds, drives the idle movement
+  function drawCrowd(ctx, layout, physics, palette, elapsed) {
     if (!physics || !physics.crowd || physics.crowd.length === 0) {
       return;
     }
     var theta = typeof physics.theta === 'number' ? physics.theta : 0;
+    var time = typeof elapsed === 'number' ? elapsed : (physics.elapsed || 0);
     var h = Math.max(18, layout.beamLength * 0.04);
     var despawnMargin = (Config.CROWD && Config.CROWD.DESPAWN_MARGIN) || 0.08;
     // Ground covered by one full leg cycle (two steps)
@@ -1601,16 +1674,23 @@
       }
 
       // Phase follows distance walked, so the legs stop whenever the figure does
+      var seed = person.id || (i + 1);
+      var strolling = person.state === 'hanging-out' && Boolean(person.hangout) &&
+        person.hangout.phase !== 'staying';
       var swing = null;
-      if (commuting || person.state === 'crossing') {
-        var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(person.id || (i + 1));
+      if (commuting || strolling || person.state === 'crossing') {
+        var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(seed);
         swing = Math.sin(cycles * Math.PI * 2) * LEG_SWING_RAD;
       }
+      var still = swing === null && person.state !== 'jumping' && person.state !== 'sliding';
 
       queue.push({
         place: getCrowdPlacement(person, layout, theta, h),
         alpha: alpha,
-        swing: swing
+        swing: swing,
+        pose: person.state === 'jumping' ? null : person.pose,
+        facing: person.direction < 0 ? -1 : 1,
+        motion: still ? getIdleMotion(seed, time) : NO_MOTION
       });
     }
 
@@ -1629,7 +1709,8 @@
       ctx.fillStyle = palette.ink;
       ctx.strokeStyle = palette.ink;
       ctx.lineCap = 'round';
-      drawSilhouetteFigure(ctx, h, entry.swing);
+      ctx.lineJoin = 'round';
+      drawSilhouetteFigure(ctx, h, entry);
       ctx.restore();
     }
   }
@@ -1864,7 +1945,7 @@
 
     // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
     drawAimPreview(ctx, layout, safeState, palette);
-    drawCrowd(ctx, layout, physics, palette);
+    drawCrowd(ctx, layout, physics, palette, elapsed);
     drawObjects(ctx, layout, physics, elapsed, palette);
 
     // 8. Central glowing dotted/dashed amber Golden Mean bracket (#F4C97A)

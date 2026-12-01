@@ -147,7 +147,40 @@
     POSE_WAIT_MAX_SEC: 12.0,
     POSE_CHANCE: 0.45, // Chance of posing when the pose wait ends or on a stop
     POSE_DURATION_MIN_SEC: 1.5,
-    POSE_DURATION_MAX_SEC: 4.5
+    POSE_DURATION_MAX_SEC: 4.5,
+
+    // How each pose is drawn. Angles are radians from straight down.
+    //   arm    - [upper arm, forearm], positive swings away from the body
+    //   leg    - spread of each standing leg
+    //   lean   - upper body tilt toward the facing direction
+    //   slant  - how far both feet sit behind the hips
+    //   thighs - seated only: one angle per leg, toward the facing direction;
+    //            arm angles then also point that way
+    // 'stand' is used by figures that hold no pose
+    POSE_SHAPES: {
+      'stand': { arm: [0.5, 0.5], leg: 0.22 },
+      'arms-up': { arm: [2.15, 2.6], leg: 0.22 },
+      'leaning': { arm: [0.25, 0.25], leg: 0.1, lean: 0.32, slant: 0.34 },
+      'hands-on-hips': { arm: [1.3, -0.8], leg: 0.3 },
+      'sitting': { arm: [0.5, 1.45], thighs: [2.2, 1.9] },
+      'arms-folded': { arm: [0.85, -1.65], leg: 0.16 }
+    },
+
+    // Small movements of figures standing still (drawing only). Each figure has
+    // its own phase and pace, so they do not move in unison
+    IDLE_MOTION: {
+      RATE_JITTER: 0.2, // Each figure's pace varies by up to this fraction
+      SWAY_PERIOD_SEC: 5.0,
+      SWAY_RAD: 0.06, // Upper body tilt to each side
+      BREATH_PERIOD_SEC: 3.2,
+      BREATH_BOB: 0.02, // Rise of the shoulders, as a fraction of figure height
+      ARM_PERIOD_SEC: 4.1,
+      ARM_SHUFFLE_RAD: 0.14,
+      // Once per period the head turns one way, then the other
+      LOOK_PERIOD_SEC: 9.0,
+      LOOK_DURATION_SEC: 2.4, // At most LOOK_PERIOD_SEC
+      LOOK_SHIFT: 0.09 // Sideways head travel, as a fraction of figure height
+    }
   };
 
   var WEIGHT_TIERS = {

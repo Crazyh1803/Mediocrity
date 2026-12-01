@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing, plank-side crowd (crossing, occupancy limit, jumping, hangout, poses) and tests are done in code; overachiever, object interaction and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called), and `renderer.js` does not yet draw poses or treat `hanging-out`/`posing` as grounded. Design choices are in `decisions.md`. All 6 test suites (131 tests) pass.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing, plank-side crowd (crossing, occupancy limit, jumping, hangout, poses) and tests are done in code; overachiever, object interaction and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called). Pose drawing and idle movement are written but not run. Design choices are in `decisions.md`. All 6 suites (131 tests) passed before the pose drawing change; they and its 5 new renderer tests still need a run.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `main.js`; no modules, no `fetch()`).
@@ -21,17 +21,17 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Crowd hangouts & poses (`js/crowd.js`, `Config.CROWD`): `STATES` adds `hanging-out` and `posing` (both weigh on the plank). Idle side members not ready to cross may walk to a clear spot on their side (nearer or further from the plank) or, when the plank is free, gather within `HANGOUT_MIDDLE_RANGE` of the plank middle (counted in `MAX_ON_PLANK`, holding crossings/waves until they return home), keeping `MIN_SPACING` and strict no-passing. Idle side members may enter `posing` with `figure.pose` from `Config.CROWD.POSES` for `POSE_DURATION_*` s; `on-plank` and staying `hanging-out` figures may also hold `figure.pose`.
 - Crowd weight in physics: `Physics.step(world, dt, crowd)` and `computeTorque(world, crowd)` take an optional `Mediocrity.Crowd` crowd (total mass at its centre of mass); `computeTorque` also returns `totalMass` and `centerOfGravity`. The caller runs `Crowd.update`.
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
-- Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving`/`crossing` swing legs and arms by distance walked; other states hold a still pose (does not yet render `figure.pose` or include `hanging-out`/`posing` in `GROUNDED_STATES`). Draw order: ground, plank, jumpers; items still draw over the crowd. Tests pass; not yet seen in a browser.
+- Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving`/`crossing` and moving `hanging-out` swing legs and arms by distance walked. Still figures draw `figure.pose` (`Config.CROWD.POSE_SHAPES`) and sway, breathe, shuffle arms and look side to side, each on its own phase (`Config.CROWD.IDLE_MOTION`). `hanging-out`/`posing` stand on the ground past the plank ends. Draw order: ground, plank, jumpers; items still draw over the crowd. Not yet seen in a browser.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Crowd, not started: overachiever (one brisk walker to `x = ±0.92` who stands there), object interaction (hop over small items, sometimes lean on larger ones), cleanup crew (carry off expired items), renderer support for `hanging-out`/`posing` and `figure.pose`.
+- Crowd, not started: overachiever (one brisk walker to `x = ±0.92` who stands there), object interaction (hop over small items, sometimes lean on larger ones), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
 
 ## Next
-- Wire `hanging-out`/`posing` and `figure.pose` rendering in `js/renderer.js` (and `GROUNDED_STATES` / walking swing while `hanging-out` walks).
+- Run `node tests/renderer.test.js` and the other suites; check poses and idle movement in a browser (`arms-folded` may be hard to read as an ink silhouette).
 - Open `index.html` and check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -45,6 +45,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #199 Plan 196, step 3: Draw poses and idle movements: claude_code, done; js/config.js, js/renderer.js, tests/renderer.test.js
 - #198 Plan 196, step 2: Crowd idle poses and hangout states: gemini, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #197 Plan 196, step 1: Remove overachiever and slacker texts: claude_code, done; js/data.js, js/hud.js, notes/ui_copy.md
 - #196 Plan: In Plans #181 and #193 we discussed how the living crowd wou: claude_code, done
@@ -52,4 +53,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #194 Plan 193, step 1: Keep crowd on both sides of the plank: claude_code, done; decisions.md, js/config.js, js/crowd.js +4 more
 - #193 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
 - #192 Plan 181, step 11: Independent review: gemini, done
-- #191 Plan 181, step 10: Update project state notes: claude_code, done; decisions.md
