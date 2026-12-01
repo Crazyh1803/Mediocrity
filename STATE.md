@@ -47,6 +47,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written, with player
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #203 Plan 196, step 7: Independent review: codex, done
 - #202 Plan 196, step 6: Update project notes: gemini, done; decisions.md
 - #201 Plan 196, step 5: Gestures and pose tests: claude_code, done; tests/crowd.test.js
 - #200 Plan 196, step 4: Crowd interaction with plank objects: claude_code, done; js/config.js, js/crowd.js, js/main.js +4 more
@@ -54,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written, with player
 - #198 Plan 196, step 2: Crowd idle poses and hangout states: gemini, done; js/config.js, js/crowd.js, tests/crowd.test.js
 - #197 Plan 196, step 1: Remove overachiever and slacker texts: claude_code, done; js/data.js, js/hud.js, notes/ui_copy.md
 - #196 Plan: In Plans #181 and #193 we discussed how the living crowd wou: claude_code, done
-- #195 Plan 193, step 2: Independent review: gemini, done
