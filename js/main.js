@@ -586,15 +586,21 @@
 
     // The world shares the crowd's figures array, so the renderer draws the
     // silhouettes, a soft reset slides them off, and their weight counts once
+    // The crowd lives on both sides of the plank. Commute waves are off: their
+    // walkers stay on the beam, which stops side members crossing or gathering.
     // previous (optional): a crowd whose remaining figures carry over
     function resetCrowd(previous) {
       if (!Mediocrity.Crowd || !state.physics) {
         return;
       }
-      state.crowd = Mediocrity.Crowd.createCrowd();
+      state.crowd = Mediocrity.Crowd.createCrowd({ waves: false });
       if (previous) {
         Array.prototype.push.apply(state.crowd.figures, previous.figures);
         state.crowd.nextId = previous.nextId;
+        // Replace those who slid off
+        Mediocrity.Crowd.refillSides(state.crowd);
+      } else {
+        Mediocrity.Crowd.populateSides(state.crowd);
       }
       state.physics.crowd = state.crowd.figures;
     }
@@ -616,8 +622,8 @@
       var crowd = state.crowd;
       var wasResetting = Boolean(world && world.mode === 'soft_reset');
 
-      // Crowd.update also runs the commute-wave spawner. Both are held during a
-      // soft reset so nobody new walks onto the beam while it clears.
+      // The crowd is held during a soft reset, so nobody new walks onto the beam
+      // while it clears.
       if (crowd && !wasResetting) {
         Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0, getPlankObjects(world));
       } else if (crowd) {
@@ -631,7 +637,7 @@
         if (world.mode === 'soft_reset') {
           crowd.pending.length = 0; // Drop the rest of any wave in progress
         } else if (wasResetting) {
-          // Soft reset finished: fresh wave timer, those off the plank stay
+          // Soft reset finished: those off the plank stay
           resetCrowd(crowd);
         }
       }

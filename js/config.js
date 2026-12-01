@@ -115,7 +115,7 @@
     MIN_SPACING: 0.04,
     // How long a settled member waits before it is ready to cross, random per wait
     CROSS_WAIT_MIN_SEC: 8.0,
-    CROSS_WAIT_MAX_SEC: 30.0,
+    CROSS_WAIT_MAX_SEC: 60.0,
 
     // Most side members on the plank at once (at least 1). One counts from the
     // moment it sets off until it steps off the far edge. Commuters don't count
@@ -160,8 +160,8 @@
     POSE_WAIT_MIN_SEC: 4.0,
     POSE_WAIT_MAX_SEC: 12.0,
     POSE_CHANCE: 0.45, // Chance of posing when the pose wait ends or on a stop
-    POSE_DURATION_MIN_SEC: 1.5,
-    POSE_DURATION_MAX_SEC: 4.5,
+    POSE_DURATION_MIN_SEC: 3.0,
+    POSE_DURATION_MAX_SEC: 8.0,
 
     // How each pose is drawn. Angles are radians from straight down.
     //   arm    - [upper arm, forearm], positive swings away from the body

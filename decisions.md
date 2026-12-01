@@ -29,6 +29,11 @@
 - **Playback:** one sound per `land` event, chosen by material only (impact speed does not change it). Unknown materials are silent.
 - **Start and mute:** audio unlocks on the first user gesture; muting blocks new sounds and silences ringing ones.
 
+## Side members in the game (run 204)
+- **Start and reset:** the game populates both sides at start and restart; after a soft reset `Crowd.refillSides` tops the crowd back up to `2 * SIZE_PER_SIDE`, emptier side first.
+- **No commute waves:** the game uses `createCrowd({ waves: false })`. Commuters who turned back stayed aboard as walkers, blocking crossings and plank gatherings, and extra arrivals would exceed the side capacity. Crossings are now the traffic over the plank.
+- **Tuning:** `CROSS_WAIT_MAX_SEC` 30 to 60 and pose duration 1.5-4.5 s to 3-8 s, so members spend longer hanging out and posing.
+
 ## Plan 196: crowd hangouts, poses, idle movement and drift labels
 - **Hangouts:** `hanging-out` lets idle side members (not ready to cross) stroll to a clear spot on their side, or lets the front-most member gather within `HANGOUT_MIDDLE_RANGE` of the plank centre when the plank is free of crossers, walkers, commuters and due waves, stay `HANGOUT_STAY_*` s, then return home. Gatherers count toward `MAX_ON_PLANK`, keep left-of-right order, reserve return spots and hold crossings/waves until back; `MIN_SPACING` and no-passing always hold.
 - **Poses:** `posing` lets idle side members hold a pose from `Config.CROWD.POSES` (`arms-up`, `leaning`, `hands-on-hips`, `sitting`, `arms-folded`) for `POSE_DURATION_*` s before returning to `idle`. Paused `on-plank` and staying `hanging-out` figures may hold `figure.pose` without changing state. Both `hanging-out` and `posing` weigh while on the plank.

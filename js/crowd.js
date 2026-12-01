@@ -29,7 +29,8 @@
   // Commute waves: update() runs a timer that sends a small group of 'leaving'
   // figures from the beam centre, entering one after another and heading to
   // alternate ends. update() removes nobody, so a wave only fills the plank up to
-  // WAVE_SIZE_MAX walkers and commuters.
+  // WAVE_SIZE_MAX walkers and commuters. The game turns waves off (see main.js):
+  // commuters who turn back stay on the plank as walkers, blocking side members.
   //
   // Crossings: an idle side member waits a random time. Figures cannot pass each
   // other, so to keep them MIN_SPACING apart:
@@ -320,6 +321,7 @@
   }
 
   // options.rng: function returning a number in [0, 1); defaults to Math.random
+  // options.waves: false turns commute waves off
   function createCrowd(options) {
     var opts = options || {};
     var rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
@@ -327,7 +329,7 @@
       rng: rng,
       nextId: 1,
       figures: [], // Mutated in place, so the array can be shared
-      timeToNextWave: nextWaveInterval(rng),
+      timeToNextWave: opts.waves === false ? Infinity : nextWaveInterval(rng),
       pending: [] // Wave members not yet on the beam: { delay, direction }
     };
   }
@@ -371,6 +373,47 @@
       var offset = settings.MIN_SPACING * (count + i);
       spawn(crowd, { x: getSideX(SIDES.LEFT, offset), direction: 1, state: STATES.IDLE });
       spawn(crowd, { x: getSideX(SIDES.RIGHT, offset), direction: -1, state: STATES.IDLE });
+    }
+
+    return crowd;
+  }
+
+  // Outermost x on a side that is clear of everyone and their paths, or null
+  function getClearSideX(crowd, side) {
+    var spacing = Config.CROWD.MIN_SPACING;
+    // Never the spot nearest the plank: that one is left for arrivals
+    for (var i = 2 * Config.CROWD.SIZE_PER_SIDE; i >= 2; i--) {
+      var x = getSideX(side, i * spacing);
+      if (isLandingClear(crowd, null, x)) {
+        return x;
+      }
+    }
+    return null;
+  }
+
+  // Bring the crowd back up to 2 * SIZE_PER_SIDE members, for use after a soft
+  // reset has taken some away. Each newcomer is idle on the side with fewer
+  // figures, or on the other one if that side has no clear spot
+  function refillSides(crowd) {
+    var total = 2 * Config.CROWD.SIZE_PER_SIDE;
+
+    function countOn(side) {
+      return crowd.figures.filter(function (figure) {
+        return figure.side === side;
+      }).length;
+    }
+
+    while (crowd.figures.length < total) {
+      var side = countOn(SIDES.LEFT) <= countOn(SIDES.RIGHT) ? SIDES.LEFT : SIDES.RIGHT;
+      var x = getClearSideX(crowd, side);
+      if (x === null) {
+        side = side === SIDES.LEFT ? SIDES.RIGHT : SIDES.LEFT;
+        x = getClearSideX(crowd, side);
+      }
+      if (x === null) {
+        break;
+      }
+      spawn(crowd, { x: x, direction: getCrossDirection(side), state: STATES.IDLE });
     }
 
     return crowd;
@@ -1467,6 +1510,7 @@
     createCrowd: createCrowd,
     spawn: spawn,
     populateSides: populateSides,
+    refillSides: refillSides,
     getSide: getSide,
     getOccupancy: getOccupancy,
     update: update,
