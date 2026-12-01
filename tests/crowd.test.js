@@ -1647,3 +1647,358 @@ test('over seeded runs with items on the plank, the crossing rules still hold', 
     }
   });
 });
+
+// -----------------------------------------------------------------------------
+// Gestures and poses: busy runs, timeouts and hop landings
+// -----------------------------------------------------------------------------
+// Hangouts and poses come round far more often than by default. Gathering at the
+// middle stays rarer, since crossings wait while anyone is gathered there
+const BUSY = {
+  CROSS_WAIT_MIN_SEC: 4,
+  CROSS_WAIT_MAX_SEC: 12,
+  HANGOUT_WAIT_MIN_SEC: 1,
+  HANGOUT_WAIT_MAX_SEC: 3,
+  HANGOUT_CHANCE: 0.6,
+  HANGOUT_MIDDLE_CHANCE: 0.15,
+  HANGOUT_STAY_MIN_SEC: 0.5,
+  HANGOUT_STAY_MAX_SEC: 2,
+  POSE_WAIT_MIN_SEC: 1,
+  POSE_WAIT_MAX_SEC: 3,
+  POSE_CHANCE: 0.8,
+  LEAN_CHANCE: 1,
+  HOP_CHANCE: 1
+};
+
+const BUSY_ITEMS = [
+  { id: 1, x: -0.6, radius: SMALL },
+  { id: 2, x: -0.2, radius: LARGE },
+  { id: 3, x: 0.25, radius: SMALL },
+  { id: 4, x: 0.65, radius: LARGE }
+];
+
+// Both sides populated, no commute waves. onStep sees each member as it was
+// before the step: { state, kind (of hangout) }
+function runBusy(seed, seconds, onStep) {
+  const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+  crowd.timeToNextWave = 1e9;
+  const members = Array.from(crowd.figures);
+
+  for (let i = 0; i < Math.round(seconds / STEP); i++) {
+    const before = members.map((f) => ({ state: f.state, kind: f.hangout && f.hangout.kind }));
+    Crowd.update(crowd, STEP, 0, BUSY_ITEMS);
+    onStep(crowd, members, before, 'seed ' + seed + ' tick ' + i);
+  }
+  return { crowd, members };
+}
+
+test('figures on a side are never within MIN_SPACING during or after hangouts', () => {
+  const { IDLE, HANGING_OUT } = Crowd.STATES;
+  for (const jumpChance of [SETTINGS.JUMP_CHANCE, 1]) {
+    withCrowdConfig({ ...BUSY, JUMP_CHANCE: jumpChance }, () => {
+      const finished = { side: 0, middle: 0 };
+
+      for (const seed of [1, 2, 3, 4, 5]) {
+        runBusy(seed, 600, (crowd, members, before, when) => {
+          // Everyone not in the air, so each side and across both plank edges
+          assertApart(members, when);
+
+          members.forEach((figure, n) => {
+            if (before[n].state === HANGING_OUT && figure.state === IDLE) {
+              finished[before[n].kind]++;
+              assert.notEqual(figure.side, Crowd.SIDES.PLANK, 'ended a hangout on the plank, ' + when);
+            }
+          });
+        });
+      }
+
+      assert.ok(finished.side > 0, 'no side hangout finished');
+      assert.ok(finished.middle > 0, 'no plank-middle hangout finished');
+    });
+  }
+});
+
+test('MAX_ON_PLANK holds with crossings, gatherings, stops, jumps and items together', () => {
+  for (const limit of [1, 2, SETTINGS.MAX_ON_PLANK]) {
+    withCrowdConfig({ ...BUSY, MAX_ON_PLANK: limit }, () => {
+      let peak = 0;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        runBusy(seed, 600, (crowd, members, before, when) => {
+          const occupancy = Crowd.getOccupancy(crowd);
+          // Counted from positions too, so as not to rely on getOccupancy alone
+          const onWood = members.filter((f) =>
+            f.state !== Crowd.STATES.JUMPING && f.side === Crowd.SIDES.PLANK).length;
+          assert.ok(occupancy <= limit, 'occupancy ' + occupancy + ' over ' + limit + ', ' + when);
+          assert.ok(onWood <= limit, onWood + ' on the plank, limit ' + limit + ', ' + when);
+          peak = Math.max(peak, occupancy);
+        });
+      }
+      // The limit was really put to the test
+      assert.ok(peak >= Math.min(limit, 2), 'peak only ' + peak + ' with limit ' + limit);
+    });
+  }
+});
+
+test('every configured pose is held for its time, then goes back to idle', () => {
+  const { IDLE, POSING } = Crowd.STATES;
+  for (const side of [-1, 1]) {
+    for (const pose of SETTINGS.POSES) {
+      const crowd = steadyCrowd();
+      crowd.timeToNextWave = 1e6;
+      const x = side * (SETTINGS.PLANK_RIGHT_X + 3 * SPACING);
+      const figure = Crowd.spawn(crowd, { x, state: POSING });
+      figure.restTime = 1e6;
+      figure.pose = pose;
+      figure.poseTime = 2;
+
+      Crowd.update(crowd, 1.9);
+      assert.equal(figure.state, POSING, pose);
+      assert.equal(figure.pose, pose);
+
+      Crowd.update(crowd, 0.2);
+      assert.equal(figure.state, IDLE, pose);
+      assert.equal(figure.pose, undefined, pose);
+      assert.equal(figure.poseTime, undefined, pose);
+      assert.equal(figure.x, x, pose);
+    }
+  }
+});
+
+test('a figure put into posing with no pose or timer is given both and still times out', () => {
+  const { IDLE, POSING } = Crowd.STATES;
+  // The lowest, middle and highest rng values
+  for (const value of [0, 0.5, 0.999999]) {
+    const crowd = Crowd.createCrowd({ rng: () => value });
+    crowd.timeToNextWave = 1e6;
+    const figure = Crowd.spawn(crowd, { x: -1.2, state: POSING });
+    figure.restTime = 1e6;
+
+    Crowd.update(crowd, STEP);
+    assert.ok(SETTINGS.POSES.includes(figure.pose), 'unknown pose: ' + figure.pose);
+
+    for (let i = 1; figure.state === POSING; i++) {
+      assert.ok(i * STEP <= SETTINGS.POSE_DURATION_MAX_SEC + STEP, 'stuck posing, rng ' + value);
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(figure.state, IDLE);
+    assert.equal(figure.pose, undefined);
+  }
+});
+
+test('a pose held during a hangout times out before the hangout ends', () => {
+  const { IDLE, HANGING_OUT } = Crowd.STATES;
+  withCrowdConfig({
+    HANGOUT_CHANCE: 1,
+    HANGOUT_MIDDLE_CHANCE: 0,
+    HANGOUT_WAIT_MIN_SEC: 0.2,
+    HANGOUT_WAIT_MAX_SEC: 0.2,
+    HANGOUT_STAY_MIN_SEC: 10,
+    HANGOUT_STAY_MAX_SEC: 10,
+    // No poses while idle, so that the hangout starts undisturbed
+    POSE_WAIT_MIN_SEC: 1e6,
+    POSE_WAIT_MAX_SEC: 1e6,
+    POSE_CHANCE: 1,
+    POSE_DURATION_MIN_SEC: 1.5,
+    POSE_DURATION_MAX_SEC: 1.5
+  }, () => {
+    const crowd = Crowd.createCrowd({ rng: seeded(5) });
+    crowd.timeToNextWave = 1e6;
+    const figure = Crowd.spawn(crowd, { x: -1.2, direction: 1, state: IDLE });
+    figure.restTime = 1e6;
+
+    for (let i = 0; !figure.pose; i++) {
+      assert.ok(i * STEP < 20, 'never posed in a hangout');
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(figure.state, HANGING_OUT);
+    assert.equal(figure.hangout.phase, 'staying');
+
+    Crowd.update(crowd, 1.4);
+    assert.ok(figure.pose, 'dropped the pose early');
+    Crowd.update(crowd, 0.2);
+    assert.equal(figure.state, HANGING_OUT);
+    assert.equal(figure.pose, undefined);
+    assert.equal(figure.poseTime, undefined);
+
+    // Small steps: one long one would also start the next hangout
+    for (let i = 0; figure.state === HANGING_OUT; i++) {
+      assert.ok(i * STEP < 10, 'hangout never ended');
+      Crowd.update(crowd, STEP);
+    }
+    assert.equal(figure.state, IDLE);
+    assert.equal(figure.hangout, undefined);
+  });
+});
+
+test('over busy runs no pose, stop or hangout lasts forever', () => {
+  const { ON_PLANK, HANGING_OUT, POSING } = Crowd.STATES;
+  withCrowdConfig(BUSY, () => {
+    const longestPose = Math.max(SETTINGS.POSE_DURATION_MAX_SEC, SETTINGS.LEAN_DURATION_MAX_SEC);
+    // Seconds. A gatherer may have to wait for those nearer home to leave first
+    const limits = {
+      posing: longestPose,
+      holding: longestPose,
+      stopped: SETTINGS.PLANK_STAY_MAX_SEC,
+      hanging: 150
+    };
+    const seen = { posing: 0, holding: 0, stopped: 0, hanging: 0 };
+
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const streaks = new Map(); // figure id -> steps in a row, per kind
+      const { crowd, members } = runBusy(seed, 600, (c, all, before, when) => {
+        for (const figure of all) {
+          const now = {
+            posing: figure.state === POSING,
+            holding: Boolean(figure.pose),
+            stopped: figure.state === ON_PLANK,
+            hanging: figure.state === HANGING_OUT
+          };
+          const streak = streaks.get(figure.id) || { posing: 0, holding: 0, stopped: 0, hanging: 0 };
+          for (const kind of Object.keys(limits)) {
+            streak[kind] = now[kind] ? streak[kind] + 1 : 0;
+            seen[kind] += now[kind] ? 1 : 0;
+            assert.ok(streak[kind] <= Math.ceil(limits[kind] / STEP) + 2,
+              'figure ' + figure.id + ' stuck ' + kind + ', ' + when);
+          }
+          streaks.set(figure.id, streak);
+        }
+      });
+
+      // With nothing new starting, everything under way finishes
+      withCrowdConfig({ HANGOUT_CHANCE: 0, POSE_CHANCE: 0, LEAN_CHANCE: 0 }, () => {
+        for (let i = 0; i < Math.round(150 / STEP); i++) {
+          Crowd.update(crowd, STEP, 0, BUSY_ITEMS);
+        }
+      });
+      for (const figure of members) {
+        const label = 'seed ' + seed + ' figure ' + figure.id;
+        assert.notEqual(figure.state, POSING, label);
+        assert.notEqual(figure.state, HANGING_OUT, label);
+        assert.equal(figure.pose, undefined, label);
+        assert.equal(figure.lean, undefined, label);
+        assert.equal(figure.hangout, undefined, label);
+      }
+    }
+
+    for (const kind of Object.keys(seen)) {
+      assert.ok(seen[kind] > 0, 'never seen: ' + kind);
+    }
+  });
+});
+
+// Only hops: no stops, leans, jumps, poses or hangouts
+const HOPS_ONLY = {
+  HOP_CHANCE: 1,
+  LEAN_CHANCE: 0,
+  JUMP_CHANCE: 0,
+  PLANK_STOP_CHANCE: 0,
+  POSE_CHANCE: 0,
+  HANGOUT_CHANCE: 0
+};
+
+// A crosser about to set off, or a commuter just short of the item, heading that
+// way; then steps until it takes off
+function takeOff(state, direction, items) {
+  const crowd = steadyCrowd();
+  crowd.timeToNextWave = 1e6;
+  const figure = state === Crowd.STATES.CROSSING
+    ? ready(crowd, -direction, 1)
+    : Crowd.spawn(crowd, { x: items[0].x - direction * 0.07, direction, state });
+
+  for (let i = 0; !figure.hop; i++) {
+    assert.ok(i * STEP < 40, 'never hopped: ' + state + ' ' + direction + ' item ' + items[0].x);
+    Crowd.update(crowd, STEP, 0, items);
+  }
+  return { crowd, figure };
+}
+
+function assertOnPlank(figure, label) {
+  assert.ok(figure.x >= SETTINGS.PLANK_LEFT_X && figure.x <= SETTINGS.PLANK_RIGHT_X,
+    'off the plank at ' + figure.x + ': ' + label);
+  assert.equal(figure.side, Crowd.SIDES.PLANK, label);
+  assert.equal(figure.offBeam, false, label);
+  assert.equal(figure.y, undefined, label);
+}
+
+test('a hop lands on a valid plank x, either way, near either end, even if the item goes', () => {
+  const { CROSSING, LEAVING } = Crowd.STATES;
+  const places = [Config.PHYSICS.DROP_MIN_X, -0.5, 0, 0.5, Config.PHYSICS.DROP_MAX_X];
+
+  withCrowdConfig(HOPS_ONLY, () => {
+    for (const state of [CROSSING, LEAVING]) {
+      for (const direction of [-1, 1]) {
+        for (const itemX of places) {
+          for (const removed of [false, true]) {
+            const label = [state, direction, itemX, removed].join(' ');
+            let items = [{ id: 1, x: itemX, radius: SMALL }];
+            const { crowd, figure } = takeOff(state, direction, items);
+            const toX = figure.hop.toX;
+            assert.ok(toX >= SETTINGS.PLANK_LEFT_X && toX <= SETTINGS.PLANK_RIGHT_X, label);
+            assert.ok((toX - itemX) * direction >= SMALL, 'lands past the item: ' + label);
+            if (removed) {
+              items = [];
+            }
+
+            for (let i = 0; figure.hop; i++) {
+              assert.ok(i * STEP < 5, 'never landed: ' + label);
+              assertOnPlank(figure, label);
+              assert.ok(figure.lift >= 0 && figure.lift <= SETTINGS.HOP_HEIGHT + 1e-9, label);
+              Crowd.update(crowd, STEP, 0, items);
+            }
+
+            assertOnPlank(figure, label);
+            assert.equal(figure.lift, undefined, label);
+            assert.equal(figure.state, state, label);
+            const past = (figure.x - toX) * direction;
+            const stride = figure.speed * figure.speedJitter * STEP;
+            assert.ok(past >= -1e-9 && past <= stride + 1e-9, 'landed ' + past + ' past: ' + label);
+          }
+        }
+      }
+    }
+  });
+});
+
+test('one long step over the rest of a hop leaves no height behind', () => {
+  const { CROSSING, LEAVING } = Crowd.STATES;
+  withCrowdConfig(HOPS_ONLY, () => {
+    for (const state of [CROSSING, LEAVING]) {
+      for (const direction of [-1, 1]) {
+        const items = [{ id: 1, x: 0, radius: SMALL }];
+        const { crowd, figure } = takeOff(state, direction, items);
+        const toX = figure.hop.toX;
+
+        Crowd.update(crowd, 1.5, 0, items);
+        assert.equal(figure.hop, undefined);
+        assert.equal(figure.lift, undefined);
+        assertOnPlank(figure, state + ' ' + direction);
+        assert.ok((figure.x - toX) * direction >= 0);
+      }
+    }
+  });
+});
+
+test('a crosser hops several small items in turn and still finishes its crossing', () => {
+  const { IDLE, CROSSING } = Crowd.STATES;
+  const items = [-0.5, 0, 0.5].map((x, i) => ({ id: i + 1, x, radius: SMALL }));
+
+  withCrowdConfig(HOPS_ONLY, () => {
+    for (const direction of [-1, 1]) {
+      const { crowd, figure } = takeOff(CROSSING, direction, items);
+      let hops = 1;
+      for (let i = 0; figure.state !== IDLE; i++) {
+        assert.ok(i * STEP < 40, 'never arrived');
+        const was = figure.hop;
+        Crowd.update(crowd, STEP, 0, items);
+        hops += figure.hop && figure.hop !== was ? 1 : 0;
+        if (was && !figure.hop) {
+          assertOnPlank(figure, 'landing ' + hops);
+        }
+      }
+      assert.equal(hops, items.length);
+      assert.equal(figure.side, direction > 0 ? Crowd.SIDES.RIGHT : Crowd.SIDES.LEFT);
+      near(figure.x, direction * OUTERMOST);
+      assert.equal(figure.hop, undefined);
+      assert.equal(figure.lift, undefined);
+    }
+  });
+});

@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing, plank-side crowd (crossing, occupancy limit, jumping, hangout, poses), item hop/lean and tests are done in code; overachiever and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called). Design choices are in `decisions.md`. All 6 suites (131 tests) last passed before the pose drawing change; pose drawing, idle movement, item hop/lean and their new tests have not been run.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milestone 2, commute waves, crowd physics, silhouette drawing, plank-side crowd (crossing, occupancy limit, jumping, hangout, poses), item hop/lean and tests are done in code; overachiever and cleanup crew are left. Side members don't appear in the game yet (`populateSides` is not called). Design choices are in `decisions.md`. All 6 suites (131 tests) last passed before the pose drawing change; pose drawing, idle movement, item hop/lean, their tests and the later gesture/pose soak, timeout and hop landing tests (end of `tests/crowd.test.js`) have not been run.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `main.js`; no modules, no `fetch()`).
@@ -40,12 +40,14 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Keep `world.crowd === crowd.figures`: soft reset only slides off `world.crowd`.
 - Before calling `populateSides` in the game: walkers block crossings, and crossers leave the plank at the far end, which conflicts with "never walk off". On portrait screens the side spots are squeezed to about a third of their spacing, so figures there overlap.
 - Commuters ignore `MIN_SPACING` and `MAX_ON_PLANK`: they overlap each other and walk through waiting side members. An `on-plank` or `standing` figure spawned directly on the plank never leaves or jumps, and blocks crossings.
+- Seen by reading `crowd.js`, not reproduced: a `standing` commuter at the front of a side stops that side crossing, and `makeRoom` ignores `standing` figures, so idle ones could walk through them. Needs side members plus commuters, so settle before calling `populateSides`.
 - Walkers now stay aboard at `1.0` each, so they can drift out of balance and trigger a soft reset (as can 4 crossers on one half).
 - The level bubble moves toward the heavy (low) side so it points at the active zone, unlike a real spirit level.
 - `slackers`/`overachievers` remain as internal zone ids (`config.js`, `physics.js`, `data.js`, `hud.js`, tests); they are not shown to players.
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #201 Plan 196, step 5: Gestures and pose tests: claude_code, done; tests/crowd.test.js
 - #200 Plan 196, step 4: Crowd interaction with plank objects: claude_code, done; js/config.js, js/crowd.js, js/main.js +4 more
 - #199 Plan 196, step 3: Draw poses and idle movements: claude_code, done; js/config.js, js/renderer.js, tests/renderer.test.js
 - #198 Plan 196, step 2: Crowd idle poses and hangout states: gemini, done; js/config.js, js/crowd.js, tests/crowd.test.js
@@ -53,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #196 Plan: In Plans #181 and #193 we discussed how the living crowd wou: claude_code, done
 - #195 Plan 193, step 2: Independent review: gemini, done
 - #194 Plan 193, step 1: Keep crowd on both sides of the plank: claude_code, done; decisions.md, js/config.js, js/crowd.js +4 more
-- #193 Plan: the living crowd should inhabit both sides of the plank, occ: claude_code, done
