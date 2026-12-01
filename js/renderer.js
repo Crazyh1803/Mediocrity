@@ -1220,6 +1220,9 @@
       }
 
       var r = getTierRadiusPx(obj.tier, obj, layout);
+      if (obj.state === 'carried' && drawCarriedObject(ctx, layout, physics, obj, r, elapsed, palette)) {
+        continue;
+      }
       var pos = getObjectScreenPosition(obj, layout, theta);
 
       // Motion streaks behind falling objects (echoing the falling cassette in Base Image.jpg)
@@ -1294,6 +1297,39 @@
 
       ctx.restore();
     }
+  }
+
+  // A carried item, held overhead by its carrier. False if the carrier is not
+  // in the crowd (the item is then drawn where it lies)
+  function drawCarriedObject(ctx, layout, physics, obj, r, elapsed, palette) {
+    var carrier = null;
+    for (var i = 0; i < (physics.crowd || []).length; i++) {
+      if (physics.crowd[i] && physics.crowd[i].id === obj.carrierId) {
+        carrier = physics.crowd[i];
+      }
+    }
+    if (!carrier) {
+      return false;
+    }
+    var h = getFigureHeight(layout);
+    var theta = typeof physics.theta === 'number' ? physics.theta : 0;
+    var place = getCrowdPlacement(carrier, layout, theta, h);
+    var size = r * CARRIED_ITEM_SCALE;
+    ctx.save();
+    ctx.translate(place.x, place.y);
+    ctx.rotate(place.rotation);
+    // Resting on the raised hands, just above the head
+    ctx.translate(0, -h * 1.02);
+    drawItemShape(ctx, obj.tier, size, {
+      palette: palette,
+      scale: layout.scale,
+      shadowAlpha: 0,
+      steamAlpha: 0,
+      elapsed: elapsed,
+      seed: obj.id
+    });
+    ctx.restore();
+    return true;
   }
 
   // Translucent ghostly drop-preview along the top drop-zone with subtle alignment guide
@@ -1454,32 +1490,53 @@
   // beside the plank, or in mid-air during a jump.
   // ---------------------------------------------------------------------------
   var LEG_SWING_RAD = 0.5;
+  // Carried and set-down items are drawn smaller than on the plank, so a
+  // figure can hold one overhead
+  var CARRIED_ITEM_SCALE = 0.6;
 
   // Draw order, back to front
   var CROWD_LAYER = { GROUND: 0, PLANK: 1, AIR: 2 };
 
   // States in which a figure past a plank end stands on the ground. Commuters
   // ('walking', 'leaving') and soft-reset sliders stay in line with the beam.
-  var GROUNDED_STATES = ['idle', 'crossing', 'standing', 'hanging-out', 'posing'];
+  var GROUNDED_STATES = ['idle', 'strolling', 'standing', 'posing', 'talking'];
 
   // No idle movement: walkers, jumpers and soft-reset sliders
-  var NO_MOTION = { sway: 0, bob: 0, arm: 0, look: 0 };
+  var NO_MOTION = { sway: 0, bob: 0, arm: 0, look: 0, nod: 0 };
 
   function lerp(from, to, t) {
     return from * (1 - t) + to * t; // Exact at both ends
   }
 
-  // Feet position on the ground at beam x, past a plank end. Narrow screens
-  // squeeze the side spots together so the outermost one stays in view.
+  function getFigureHeight(layout) {
+    return Math.max(18, layout.beamLength * 0.04);
+  }
+
+  // Feet position on the ground at beam x, past a plank end. Ground spots are
+  // kept at least half a figure apart. Where the screen has too little room
+  // past the plank end (a phone held upright), the spots move in under the
+  // outer end of the plank, rather than piling up at the screen edge.
   function getGroundPosition(x, layout, h) {
-    var edgeX = x < 0 ? Config.CROWD.PLANK_LEFT_X : Config.CROWD.PLANK_RIGHT_X;
-    var depth = 2 * Config.CROWD.SIZE_PER_SIDE * Config.CROWD.MIN_SPACING;
+    var settings = Config.CROWD;
+    var side = x < 0 ? -1 : 1;
+    var edgeX = side < 0 ? settings.PLANK_LEFT_X : settings.PLANK_RIGHT_X;
+    var half = layout.beamHalfLength;
+    var depth = settings.GROUND_SPOTS * settings.MIN_SPACING;
     // Screen room past the plank end, less about half a figure
-    var room = layout.fulcrumX - Math.abs(edgeX) * layout.beamHalfLength - h * 0.25;
-    var squeeze = clamp(room / (depth * layout.beamHalfLength), 0, 1);
+    var room = layout.fulcrumX - Math.abs(edgeX) * half - h * 0.25;
+
+    var spread = Math.max(1, (h * 0.5) / (settings.MIN_SPACING * half));
+    var span = depth * half * spread;
+    var reach = Math.max(room, 0) + half * 0.5; // At most under the outer half of the plank half
+    if (span > reach) {
+      spread *= reach / span;
+      span = reach;
+    }
+    var shift = Math.max(0, span - room); // How far the spots move in
+    var offsetPx = Math.abs(x - edgeX) * half * spread - shift;
 
     return {
-      x: layout.fulcrumX + (edgeX + (x - edgeX) * squeeze) * layout.beamHalfLength,
+      x: layout.fulcrumX + side * (Math.abs(edgeX) * half + offsetPx),
       y: layout.groundY
     };
   }
@@ -1553,8 +1610,51 @@
       sway: wave(cfg.SWAY_PERIOD_SEC, 0.31) * cfg.SWAY_RAD,
       bob: wave(cfg.BREATH_PERIOD_SEC, 0.47) * cfg.BREATH_BOB,
       arm: wave(cfg.ARM_PERIOD_SEC, 0.59) * cfg.ARM_SHUFFLE_RAD,
-      look: look * cfg.LOOK_SHIFT
+      look: look * cfg.LOOK_SHIFT,
+      nod: 0
     };
+  }
+
+  // A talking speaker swaps between gesturing and standing
+  function getTalkPose(seed, elapsed) {
+    var period = Config.CROWD.TALK_MOTION.GESTURE_PERIOD_SEC;
+    return Math.floor(elapsed / period + hashUnit(seed + 0.83) * 2) % 2 === 0 ? 'gesture' : 'stand';
+  }
+
+  // Head dip of a listener nodding along, as a fraction of figure height
+  function getNod(seed, elapsed) {
+    var cfg = Config.CROWD.TALK_MOTION;
+    var wave = Math.sin((elapsed / cfg.NOD_PERIOD_SEC + hashUnit(seed + 0.91)) * Math.PI * 2);
+    return Math.max(0, wave) * cfg.NOD_SHIFT;
+  }
+
+  // Small speech mark above a speaker's head, toward where it faces
+  function drawSpeechMark(ctx, h, facing, palette) {
+    var cx = facing * h * 0.32;
+    var cy = -h * 1.2;
+    var rx = h * 0.24;
+    var ry = h * 0.16;
+    ctx.save();
+    ctx.lineWidth = Math.max(1.1, h * 0.055);
+    ctx.fillStyle = palette.oatmeal || '#E6DEC8';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Tail toward the head
+    ctx.beginPath();
+    ctx.moveTo(cx - facing * rx * 0.35, cy + ry * 0.8);
+    ctx.lineTo(cx - facing * rx * 0.75, cy + ry * 1.7);
+    ctx.lineTo(cx - facing * rx * 0.05, cy + ry * 0.95);
+    ctx.stroke();
+    // Three dots
+    ctx.fillStyle = palette.ink;
+    for (var i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.arc(cx + i * rx * 0.45, cy, Math.max(0.7, h * 0.03), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // One limb of two equal segments, each angled from straight down. Equal angles
@@ -1619,9 +1719,14 @@
     }
     ctx.stroke();
 
-    // Arms: mirrored left and right, except seated, where both reach forward
+    // Arms: mirrored left and right, except seated, where both reach forward.
+    // A carrier holds its item overhead, walking or not
     var upperArm = walking ? -swing * 0.9 : shape.arm[0];
     var foreArm = walking ? -swing * 0.9 : shape.arm[1];
+    if (figure.carrying) {
+      upperArm = shapes['arms-up'].arm[0];
+      foreArm = shapes['arms-up'].arm[1];
+    }
     var rightSide = seated ? facing : 1;
     var leftSide = seated ? facing * 0.75 : -1;
     ctx.lineWidth = Math.max(1.3, h * 0.085);
@@ -1641,8 +1746,8 @@
 
     // Head
     ctx.beginPath();
-    ctx.arc(shoulderX + Math.sin(lean) * neck + motion.look * h,
-      shoulderY - Math.cos(lean) * neck, h * 0.13, 0, Math.PI * 2);
+    ctx.arc(shoulderX + Math.sin(lean) * neck + motion.look * h + (motion.nod || 0) * h * 0.5 * facing,
+      shoulderY - Math.cos(lean) * neck + (motion.nod || 0) * h, h * 0.13, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -1653,7 +1758,7 @@
     }
     var theta = typeof physics.theta === 'number' ? physics.theta : 0;
     var time = typeof elapsed === 'number' ? elapsed : (physics.elapsed || 0);
-    var h = Math.max(18, layout.beamLength * 0.04);
+    var h = getFigureHeight(layout);
     var despawnMargin = (Config.CROWD && Config.CROWD.DESPAWN_MARGIN) || 0.08;
     // Ground covered by one full leg cycle (two steps)
     var stridePx = 4 * h * 0.38 * Math.sin(LEG_SWING_RAD);
@@ -1677,22 +1782,32 @@
 
       // Phase follows distance walked, so the legs stop whenever the figure does
       var seed = person.id || (i + 1);
-      var strolling = person.state === 'hanging-out' && Boolean(person.hangout) &&
-        person.hangout.phase !== 'staying';
       var swing = null;
-      if (commuting || strolling || person.state === 'crossing') {
+      if (commuting || person.state === 'strolling') {
         var cycles = (person.x || 0) * layout.beamHalfLength / stridePx + hashUnit(seed);
         swing = Math.sin(cycles * Math.PI * 2) * LEG_SWING_RAD;
       }
       var still = swing === null && person.state !== 'jumping' && person.state !== 'sliding';
+      var talking = person.state === 'talking' && Boolean(person.talk);
+      var speaking = talking && Boolean(person.talk.speaking);
+      var pose = person.state === 'jumping' ? null : person.pose;
+      var motion = still ? getIdleMotion(seed, time) : NO_MOTION;
+      if (speaking) {
+        pose = getTalkPose(seed, time);
+      } else if (talking) {
+        motion.look = 0; // Listening: eyes on the speaker, nodding
+        motion.nod = getNod(seed, time);
+      }
 
       queue.push({
         place: getCrowdPlacement(person, layout, theta, h),
         alpha: alpha,
         swing: swing,
-        pose: person.state === 'jumping' ? null : person.pose,
+        pose: pose,
         facing: person.direction < 0 ? -1 : 1,
-        motion: still ? getIdleMotion(seed, time) : NO_MOTION
+        motion: motion,
+        carrying: Boolean(person.carry) && person.state !== 'sliding',
+        speaking: speaking
       });
     }
 
@@ -1713,6 +1828,37 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       drawSilhouetteFigure(ctx, h, entry);
+      if (entry.speaking) {
+        drawSpeechMark(ctx, h, entry.facing, palette);
+      }
+      ctx.restore();
+    }
+  }
+
+  // Items a carrier has set down beside the plank, fading out
+  function drawGroundObjects(ctx, layout, physics, elapsed, palette) {
+    if (!physics || !physics.groundObjects || physics.groundObjects.length === 0) {
+      return;
+    }
+    var h = getFigureHeight(layout);
+    for (var i = 0; i < physics.groundObjects.length; i++) {
+      var obj = physics.groundObjects[i];
+      var alpha = typeof obj.alpha === 'number' ? clamp(obj.alpha, 0, 1) : 1;
+      if (alpha <= 0.004) {
+        continue;
+      }
+      var pos = getGroundPosition(obj.x, layout, h);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(pos.x, pos.y);
+      drawItemShape(ctx, obj.tier, getTierRadiusPx(obj.tier, obj, layout) * CARRIED_ITEM_SCALE, {
+        palette: palette,
+        scale: layout.scale,
+        shadowAlpha: 0.6,
+        steamAlpha: 0,
+        elapsed: elapsed,
+        seed: obj.id || (i + 1)
+      });
       ctx.restore();
     }
   }
@@ -1947,6 +2093,7 @@
 
     // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
     drawAimPreview(ctx, layout, safeState, palette);
+    drawGroundObjects(ctx, layout, physics, elapsed, palette);
     drawCrowd(ctx, layout, physics, palette, elapsed);
     drawObjects(ctx, layout, physics, elapsed, palette);
 
@@ -1966,6 +2113,9 @@
     getGoldenBracketRect: getGoldenBracketRect,
     getTierRadiusPx: getTierRadiusPx,
     drawItemShape: drawItemShape,
-    drawCrowd: drawCrowd
+    drawCrowd: drawCrowd,
+    drawObjects: drawObjects,
+    drawGroundObjects: drawGroundObjects,
+    getGroundPosition: getGroundPosition
   };
 })(typeof window !== 'undefined' ? window : globalThis);

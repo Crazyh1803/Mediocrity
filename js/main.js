@@ -585,23 +585,16 @@
     }
 
     // The world shares the crowd's figures array, so the renderer draws the
-    // silhouettes, a soft reset slides them off, and their weight counts once
-    // The crowd lives on both sides of the plank. Commute waves are off: their
-    // walkers stay on the beam, which stops side members crossing or gathering.
-    // previous (optional): a crowd whose remaining figures carry over
-    function resetCrowd(previous) {
+    // silhouettes, a soft reset slides them off, and their weight counts once.
+    // A few residents start on each end; commute waves bring more while there
+    // is room, and those who arrive stay. A soft reset keeps the same crowd:
+    // those off the plank stay, and waves make up for those who slid off.
+    function resetCrowd() {
       if (!Mediocrity.Crowd || !state.physics) {
         return;
       }
-      state.crowd = Mediocrity.Crowd.createCrowd({ waves: false });
-      if (previous) {
-        Array.prototype.push.apply(state.crowd.figures, previous.figures);
-        state.crowd.nextId = previous.nextId;
-        // Replace those who slid off
-        Mediocrity.Crowd.refillSides(state.crowd);
-      } else {
-        Mediocrity.Crowd.populateSides(state.crowd);
-      }
+      state.crowd = Mediocrity.Crowd.createCrowd();
+      Mediocrity.Crowd.populateSides(state.crowd);
       state.physics.crowd = state.crowd.figures;
     }
 
@@ -613,7 +606,51 @@
       return world.objects.filter(function (obj) {
         return obj.state === 'resting';
       }).map(function (obj) {
-        return { id: obj.id, x: obj.x, radius: obj.radiusNorm };
+        return { id: obj.id, x: obj.x, radius: obj.radiusNorm, mass: obj.mass };
+      });
+    }
+
+    function findFigure(crowd, id) {
+      for (var i = 0; i < crowd.figures.length; i++) {
+        if (crowd.figures[i].id === id) {
+          return crowd.figures[i];
+        }
+      }
+      return null;
+    }
+
+    // Apply the crowd's pick-ups and set-downs, then keep each carried item
+    // (and its weight) with its carrier
+    function syncCarriedObjects(world, crowd) {
+      var Physics = Mediocrity.Physics;
+      crowd.events.forEach(function (evt) {
+        if (evt.type === 'pickup') {
+          if (!Physics.pickUpObject(world, evt.objectId, evt.figureId)) {
+            Mediocrity.Crowd.dropCarry(crowd, evt.figureId);
+          }
+        } else if (evt.type === 'setdown') {
+          Physics.setDownObject(world, evt.objectId, evt.x);
+        }
+      });
+      crowd.events.length = 0;
+
+      world.objects.forEach(function (obj) {
+        if (obj.state !== 'carried') {
+          return;
+        }
+        var carrier = findFigure(crowd, obj.carrierId);
+        if (!carrier || !carrier.carry || carrier.carry.objectId !== obj.id) {
+          Physics.dropCarriedObject(world, obj.id);
+        } else {
+          Physics.moveCarriedObject(world, obj.id, carrier.x, carrier.offBeam);
+        }
+      });
+      crowd.figures.forEach(function (figure) {
+        if (figure.carry && !world.objects.some(function (obj) {
+          return obj.id === figure.carry.objectId && obj.state === 'carried';
+        })) {
+          Mediocrity.Crowd.dropCarry(crowd, figure.id);
+        }
       });
     }
 
@@ -626,6 +663,7 @@
       // while it clears.
       if (crowd && !wasResetting) {
         Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0, getPlankObjects(world));
+        syncCarriedObjects(world, crowd);
       } else if (crowd) {
         Mediocrity.Crowd.moveJumpers(crowd, dt); // Nobody hangs in mid-air
       }
@@ -633,13 +671,8 @@
       Mediocrity.Physics.step(world, dt, crowd);
       playLandingSounds(world);
 
-      if (crowd) {
-        if (world.mode === 'soft_reset') {
-          crowd.pending.length = 0; // Drop the rest of any wave in progress
-        } else if (wasResetting) {
-          // Soft reset finished: those off the plank stay
-          resetCrowd(crowd);
-        }
+      if (crowd && world.mode === 'soft_reset') {
+        crowd.pending.length = 0; // Drop the rest of any wave in progress
       }
     }
 

@@ -44,7 +44,8 @@
   var GOLDEN_MEAN_DEG = 4.5;
   var TIPPING_POINT_DEG = 18.0;
   var MAX_TILT_DEG = 22.0;
-  var CROWD_MASS = 1.0;
+  // Light enough that the crowd nudges the beam without tipping it
+  var CROWD_MASS = 0.15;
   // The two ends of the plank in normalized beam units
   var PLANK_LEFT_X = -1.0;
   var PLANK_RIGHT_X = 1.0;
@@ -81,19 +82,28 @@
     SLIDE_INITIAL_SPEED: 0.22,
     SLIDE_FADE_DURATION: 0.45,
     OBJECT_LIFESPAN: 25.0,
+    // An item set down on the ground by a carrier fades over the last
+    // GROUND_ITEM_FADE_SEC of GROUND_ITEM_LIFESPAN, then is gone
+    GROUND_ITEM_LIFESPAN: 10.0,
+    GROUND_ITEM_FADE_SEC: 1.5,
     CROWD_MASS: CROWD_MASS
   };
 
   // Crowd silhouettes: positions in normalized beam units, speeds in units per second
   var CROWD = {
-    // Commute waves: interval and size are picked at random per wave
+    // Commute waves: a small group walks out from the beam centre to one plank
+    // end, where each member steps onto the ground and stays as a resident,
+    // jumps off and stays, or (PASS_THROUGH_CHANCE) walks on out of the scene.
+    // A wave only comes when the scene has room (MAX_FIGURES)
     WAVE_INTERVAL_MIN_SEC: 12.0,
     WAVE_INTERVAL_MAX_SEC: 18.0,
-    WAVE_SIZE_MIN: 4,
-    WAVE_SIZE_MAX: 7,
+    WAVE_SIZE_MIN: 2,
+    WAVE_SIZE_MAX: 3,
     // Gap between one figure and the next within a wave, random per figure
-    WAVE_STAGGER_MIN_SEC: 0.2,
-    WAVE_STAGGER_MAX_SEC: 0.5,
+    WAVE_STAGGER_MIN_SEC: 0.4,
+    WAVE_STAGGER_MAX_SEC: 1.0,
+    MAX_FIGURES: 10, // Waves wait while the scene holds this many
+    PASS_THROUGH_CHANCE: 0.2,
 
     CASUAL_WALK_SPEED: 0.09,
     BRISK_WALK_SPEED: 0.18, // Reserved for later milestones
@@ -101,65 +111,96 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
-    DESPAWN_MARGIN: 0.08, // Commuter fade distance in the renderer; nobody is removed
+    // How far past a plank end a passing commuter walks, fading out, before it
+    // leaves the scene
+    DESPAWN_MARGIN: 0.08,
 
     // Sides: x < PLANK_LEFT_X is left of the plank, x > PLANK_RIGHT_X is right
     // of it, and anything between (edges included) is on the plank
     PLANK_LEFT_X: PLANK_LEFT_X,
     PLANK_RIGHT_X: PLANK_RIGHT_X,
-    SIZE_PER_SIDE: 4, // Members Crowd.populateSides places on each side
+    SIZE_PER_SIDE: 3, // Residents Crowd.populateSides places on each side at start
 
-    // Crossing from one side to the other, at CASUAL_WALK_SPEED
-    // About one figure's width. Each side has 2 * SIZE_PER_SIDE spots this far
-    // apart, so either side can hold everyone
+    // Ground spots: each side has GROUND_SPOTS spots MIN_SPACING apart (about
+    // one figure's width). A resident stands on one and picks a free one when
+    // it walks somewhere. Figures may walk past each other
     MIN_SPACING: 0.04,
-    // How long a settled member waits before it is ready to cross, random per wait
-    CROSS_WAIT_MIN_SEC: 8.0,
-    CROSS_WAIT_MAX_SEC: 60.0,
+    GROUND_SPOTS: 8,
 
-    // Most side members on the plank at once (at least 1). One counts from the
-    // moment it sets off until it steps off the far edge. Commuters don't count
-    MAX_ON_PLANK: 4,
-    // Chance that a crosser stops once on the way, and how long it then stands
-    PLANK_STOP_CHANCE: 0.5,
-    PLANK_STAY_MIN_SEC: 2.0,
-    PLANK_STAY_MAX_SEC: 6.0,
+    // Resident routine: an idle resident waits ROUTINE_WAIT_* seconds, then
+    // picks one of these at random, by weight. A walk only starts while enough
+    // others stay put (MIN_STILL, plus STILL_SLACK unless overdue)
+    ROUTINE_WAIT_MIN_SEC: 4.0,
+    ROUTINE_WAIT_MAX_SEC: 10.0,
+    ROUTINE_WEIGHTS: {
+      pose: 4, // sit, lean, stretch...: see POSES
+      stroll: 2, // walk to another spot on its side
+      talk: 1.5, // gather a group and talk
+      centre: 0.6, // visit the plank centre, then carry on to either end
+      carry: 1, // take an item from the plank to the other end
+      look: 2 // stay idle and look around
+    },
+    MIN_STILL: 3,
+    STILL_SLACK: 1,
 
-    // Chance (0 to 1) of jumping off rather than staying on: for a commuter at a
-    // plank end, and for a crosser when its stop on the plank ends
+    // Talking: TALK_SIZE_* members face each other and take turns speaking
+    TALK_SIZE_MIN: 2,
+    TALK_SIZE_MAX: 3,
+    TALK_MIN_SEC: 10.0,
+    TALK_MAX_SEC: 22.0,
+    TALK_TURN_MIN_SEC: 1.2, // How long one member speaks before another does
+    TALK_TURN_MAX_SEC: 3.2,
+    TALK_GATHER_MAX_SEC: 20.0, // Members not there by then are left out
+    // A group whose time is up keeps talking until another group is talking,
+    // but no longer than this
+    TALK_OVERTIME_MAX_SEC: 15.0,
+
+    // Plank centre visits: a spot within CENTRE_RANGE of the middle for
+    // CENTRE_STAY_* seconds, talking with another visitor there (chance
+    // CENTRE_TALK_CHANCE) or leaning on a large item (CENTRE_LEAN_CHANCE)
+    CENTRE_RANGE: 0.22,
+    CENTRE_STAY_MIN_SEC: 5.0,
+    CENTRE_STAY_MAX_SEC: 12.0,
+    CENTRE_TALK_CHANCE: 0.7,
+    CENTRE_LEAN_CHANCE: 0.6,
+    CENTRE_LEAN_RANGE: 0.5, // Furthest from the middle an item to lean on may lie
+    CENTRE_MAX_GAP_SEC: 35.0, // A visit is started once none has for this long
+
+    // Carrying: one item at a time, picked up only if the beam stays below
+    // CARRY_SAFE_FRACTION of the tipping angle for the whole trip, judged by the
+    // balance tilt (torque / PHYSICS.SPRING_K)
+    // (0.75 leaves room for a couple of walkers near the low end meanwhile)
+    CARRY_SAFE_FRACTION: 0.75,
+    CARRY_REACH: 0.02, // Gap between carrier and item edge at pick-up
+    CARRY_SPEED_FACTOR: 0.8,
+    CARRY_MAX_GAP_SEC: 35.0, // A carry is started once none has for this long
+    SET_DOWN_REACH: 0.02, // How far in front of itself a carrier sets an item down
+
+    // Chance of jumping down rather than stepping down: for a commuter at its
+    // plank end, and for a resident leaving the plank (who takes off
+    // JUMP_TAKEOFF_DIST short of the end)
     JUMP_CHANCE: 0.3,
     JUMP_UP_SPEED: 0.7, // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
+    JUMP_TAKEOFF_DIST: 0.1,
 
     // Items on the plank, by radius in beam units (see WEIGHT_TIERS radiusNorm):
     // up to SMALL_OBJECT_MAX_RADIUS is hopped over, from LARGE_OBJECT_MIN_RADIUS
-    // up can be leaned on, and anything between is ignored
+    // up can be leaned on, and anything between is walked past
     SMALL_OBJECT_MAX_RADIUS: 0.05,
     LARGE_OBJECT_MIN_RADIUS: 0.055,
-    HOP_CHANCE: 0.85, // Chance a crosser or commuter hops a small item in its way
+    HOP_CHANCE: 0.85, // Chance a walker on the plank hops a small item in its way
     HOP_HEIGHT: 0.08, // Top of the hop above the wood, about one figure's height
     HOP_CLEARANCE: 0.015, // Take-off and landing distance from the item's edge
-    LEAN_CHANCE: 0.5, // Chance a figure leans on a large item just ahead of it
+    LEAN_CHANCE: 0.5, // Chance a figure stopped on the plank leans on a large item just ahead
     LEAN_REACH: 0.025, // Furthest it stands from the item's edge
     LEAN_POSE: 'leaning', // A name from POSE_SHAPES
     LEAN_DURATION_MIN_SEC: 2.0,
     LEAN_DURATION_MAX_SEC: 5.0,
 
-    // Hangout: idle side members may stroll to another spot on their side or
-    // gather near the plank middle, stay a while, then settle back to idle
-    HANGOUT_WAIT_MIN_SEC: 4.0,
-    HANGOUT_WAIT_MAX_SEC: 12.0,
-    HANGOUT_CHANCE: 0.4, // Chance an idle member starts a hangout when its wait ends
-    HANGOUT_MIDDLE_CHANCE: 0.35, // Share of hangouts that gather at the plank middle
-    HANGOUT_MIDDLE_RANGE: 0.24, // Half-width around the plank centre for gathering
-    HANGOUT_STAY_MIN_SEC: 2.0,
-    HANGOUT_STAY_MAX_SEC: 6.0,
-
-    // Poses: idle side members (and figures pausing on the plank or staying in
-    // a hangout) may hold a pose from POSES for a random duration
+    // Poses: residents hold a pose from POSES (state 'posing') as part of their
+    // routine; a centre visitor may hold one while it stays (chance POSE_CHANCE)
     POSES: ['arms-up', 'leaning', 'hands-on-hips', 'sitting', 'arms-folded'],
-    POSE_WAIT_MIN_SEC: 4.0,
-    POSE_WAIT_MAX_SEC: 12.0,
-    POSE_CHANCE: 0.45, // Chance of posing when the pose wait ends or on a stop
+    POSE_CHANCE: 0.45,
     POSE_DURATION_MIN_SEC: 3.0,
     POSE_DURATION_MAX_SEC: 8.0,
 
@@ -177,7 +218,18 @@
       'leaning': { arm: [0.25, 0.25], leg: 0.1, lean: 0.32, slant: 0.34 },
       'hands-on-hips': { arm: [1.3, -0.8], leg: 0.3 },
       'sitting': { arm: [0.5, 1.45], thighs: [2.2, 1.9] },
-      'arms-folded': { arm: [0.85, -1.65], leg: 0.16 }
+      'arms-folded': { arm: [0.85, -1.65], leg: 0.16 },
+      // Not in POSES: a talking speaker swaps between this and 'stand', and a
+      // carrier holds its item overhead with 'arms-up'
+      'gesture': { arm: [1.05, 1.95], leg: 0.24 }
+    },
+
+    // Talking (drawing only): the speaker gestures every GESTURE_PERIOD_SEC and
+    // shows a speech mark; listeners nod
+    TALK_MOTION: {
+      GESTURE_PERIOD_SEC: 0.9,
+      NOD_PERIOD_SEC: 1.1,
+      NOD_SHIFT: 0.05 // Head dip, as a fraction of figure height
     },
 
     // Small movements of figures standing still (drawing only). Each figure has

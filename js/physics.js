@@ -74,7 +74,9 @@
     SLIDE_INITIAL_SPEED: 0.22,
     SLIDE_FADE_DURATION: 0.45,
     OBJECT_LIFESPAN: 25.0,
-    CROWD_MASS: 1.0
+    GROUND_ITEM_LIFESPAN: 10.0,
+    GROUND_ITEM_FADE_SEC: 1.5,
+    CROWD_MASS: 0.15
   };
 
   var ZONES = Config.ZONES || DEFAULT_ZONES;
@@ -301,7 +303,12 @@
 
       // Entities
       nextObjectId: 1,
+      // 'falling', 'resting', 'carried' (x follows its carrier, see
+      // pickUpObject) or 'sliding' during a soft reset
       objects: [],
+      // Items a carrier has set down beside the plank: they weigh nothing and
+      // fade, see setDownObject
+      groundObjects: [],
       crowd: [], // Populated by Milestone 2 Crowd AI
 
       // Soft-reset state (no Game Over)
@@ -344,6 +351,7 @@
     world.goldenMeanStreak = 0;
 
     world.objects.length = 0;
+    world.groundObjects.length = 0;
     world.crowd.length = 0;
     world.softReset = createSoftResetState(world.params.SOFT_RESET_DURATION);
     world.events.length = 0;
@@ -450,6 +458,101 @@
     return false;
   }
 
+  function findObject(world, objectId) {
+    for (var i = 0; i < world.objects.length; i++) {
+      if (world.objects[i].id === objectId) {
+        return world.objects[i];
+      }
+    }
+    return null;
+  }
+
+  // A crowd figure picks up a resting item. Its weight then stays on the beam
+  // at its x, which the caller moves with the carrier (see moveCarriedObject).
+  // Returns false if the item is not there to pick up.
+  function pickUpObject(world, objectId, carrierId) {
+    var obj = world && world.mode === 'active' ? findObject(world, objectId) : null;
+    if (!obj || obj.state !== 'resting') {
+      return false;
+    }
+    obj.state = 'carried';
+    obj.carrierId = carrierId;
+    obj.settleTimer = 0;
+    return true;
+  }
+
+  // Keep a carried item with its carrier at beam x. Off the beam (the carrier
+  // has stepped onto the ground) it weighs nothing.
+  function moveCarriedObject(world, objectId, x, offBeam) {
+    var obj = findObject(world, objectId);
+    if (!obj || obj.state !== 'carried') {
+      return false;
+    }
+    var p = world.params;
+    obj.offBeam = Boolean(offBeam);
+    obj.x = clamp(x, p.BEAM_MIN_X, p.BEAM_MAX_X);
+    obj.carrierX = x;
+    obj.beamX = obj.x;
+    obj.worldX = obj.x * Math.cos(world.theta);
+    obj.y = -obj.x * Math.sin(world.theta);
+    obj.rotation = world.theta;
+    return true;
+  }
+
+  // The carrier has gone: the item drops where it is, back on the beam
+  function dropCarriedObject(world, objectId) {
+    var obj = findObject(world, objectId);
+    if (!obj || obj.state !== 'carried') {
+      return false;
+    }
+    if (obj.offBeam) {
+      return setDownObject(world, objectId, obj.carrierX);
+    }
+    obj.state = 'resting';
+    delete obj.carrierId;
+    return true;
+  }
+
+  // A carrier sets an item down on the ground beside the plank at beam x. It
+  // leaves world.objects for world.groundObjects, weighs nothing and fades out
+  // over GROUND_ITEM_LIFESPAN.
+  function setDownObject(world, objectId, x) {
+    var obj = findObject(world, objectId);
+    if (!obj || (obj.state !== 'carried' && obj.state !== 'resting')) {
+      return false;
+    }
+    removeObject(world, objectId);
+    obj.state = 'grounded';
+    obj.x = x;
+    obj.offBeam = true;
+    obj.age = 0;
+    obj.lifespan = world.params.GROUND_ITEM_LIFESPAN;
+    obj.alpha = 1;
+    delete obj.carrierId;
+    world.groundObjects.push(obj);
+    pushEvent(world, { type: 'set_down', objectId: obj.id, tier: obj.tier, x: x });
+    return true;
+  }
+
+  // Age items on the ground: they fade over the last GROUND_ITEM_FADE_SEC
+  function stepGroundObjects(world, dt) {
+    var p = world.params;
+    for (var i = world.groundObjects.length - 1; i >= 0; i--) {
+      var obj = world.groundObjects[i];
+      obj.age += dt;
+      var left = obj.lifespan - obj.age;
+      obj.alpha = clamp(p.GROUND_ITEM_FADE_SEC > 0 ? left / p.GROUND_ITEM_FADE_SEC : left, 0, 1);
+      if (left <= 0) {
+        world.groundObjects.splice(i, 1);
+      }
+    }
+  }
+
+  // Items with weight on the beam
+  function isWeighing(obj) {
+    return obj.state === 'resting' || (obj.state === 'carried' && !obj.offBeam);
+  }
+
   // ---------------------------------------------------------------------------
   // Torque Computation (GDD 3.1)
   // tau_net = sum(m_i * x_i) + sum(m_crowd * x_j) - k_spring * theta - c_damp * omega
@@ -468,7 +571,7 @@
 
     for (i = 0; i < world.objects.length; i++) {
       var obj = world.objects[i];
-      if (obj.state === 'resting') {
+      if (isWeighing(obj)) {
         objectTorque += obj.mass * obj.x;
         totalMass += obj.mass;
       }
@@ -582,8 +685,10 @@
     var i;
     for (i = 0; i < world.objects.length; i++) {
       var obj = world.objects[i];
-      if (obj.state === 'resting' || obj.state === 'carried') {
+      // A carrier on the ground keeps its item
+      if (isWeighing(obj)) {
         obj.state = 'sliding';
+        delete obj.carrierId;
         obj.offBeam = false;
         obj.slideVel = direction * p.SLIDE_INITIAL_SPEED;
       }
@@ -618,7 +723,10 @@
   }
 
   function isBeamCleared(world) {
-    return world.objects.length === 0 && !world.crowd.some(function (person) {
+    var itemsGone = world.objects.every(function (obj) {
+      return obj.state === 'carried' && obj.offBeam;
+    });
+    return itemsGone && !world.crowd.some(function (person) {
       return person && person.state === 'sliding';
     });
   }
@@ -854,6 +962,7 @@
 
     world.elapsed += dt;
     world.ticks += 1;
+    stepGroundObjects(world, dt);
 
     if (world.mode === 'soft_reset') {
       stepSoftReset(world, dt);
@@ -885,7 +994,7 @@
       var sinT = Math.sin(world.theta);
       for (var i = 0; i < world.objects.length; i++) {
         var obj = world.objects[i];
-        if (obj.state === 'resting') {
+        if (obj.state === 'resting' || obj.state === 'carried') {
           obj.worldX = obj.x * cosT;
           obj.y = -obj.x * sinT;
           obj.rotation = world.theta;
@@ -958,6 +1067,10 @@
     dropObject: dropObject,
     placeObject: placeObject,
     removeObject: removeObject,
+    pickUpObject: pickUpObject,
+    moveCarriedObject: moveCarriedObject,
+    dropCarriedObject: dropCarriedObject,
+    setDownObject: setDownObject,
     computeTorque: computeTorque,
     triggerSoftReset: triggerSoftReset,
     step: step,
