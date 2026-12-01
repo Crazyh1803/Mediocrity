@@ -27,7 +27,6 @@
   var GOLDEN_WHISPER_SEC = 3.5;
   var CAPTION_SEC = 2.4;
 
-  var UI_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
   var SERIF_FONT = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif';
 
   // 7-row bitmap glyphs for the tape-deck style playtime counter
@@ -105,7 +104,7 @@
   }
 
   // Bubble drifts toward the heavy (low) side so it points at the active zone:
-  // left = Slackers (theta < 0), right = Overachievers (theta > 0).
+  // left when theta < 0, right when theta > 0.
   function computeBubbleTarget(theta, goldenRad, tippingRad) {
     var angle = Math.abs(theta || 0);
     var pos = angle <= goldenRad
@@ -316,45 +315,6 @@
     ctx.ellipse(bx - rx * 0.28, iy + ry * 0.34, rx * 0.34, ry * 0.18, 0, 0, TAU);
     ctx.fill();
 
-    ctx.restore();
-  }
-
-  function drawDriftTag(ctx, m, side, strength, depth, palette) {
-    if (strength <= 0.01) {
-      return;
-    }
-    var zone = side < 0 ? Data.zones.slackers : Data.zones.overachievers;
-    var dotColor = side < 0 ? palette.terracotta : palette.slate;
-    var fontPx = Math.round(clamp(11.5 * m.scale, 10, 14));
-    var tagH = fontPx + 9;
-    var dotR = fontPx * 0.32;
-    var text = zone.label.toUpperCase();
-
-    ctx.save();
-    ctx.globalAlpha = strength * (0.72 + 0.28 * depth);
-    ctx.font = '600 ' + fontPx + 'px ' + UI_FONT;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-
-    var tagW = ctx.measureText(text).width + dotR * 2 + 22;
-    var slide = (1 - strength) * 8 * -side;
-    var x = (side < 0 ? m.level.x : m.level.x + m.level.w - tagW) + slide;
-    var y = m.level.y + m.level.h + Math.max(5, 7 * m.scale);
-
-    roundedRect(ctx, x, y, tagW, tagH, tagH * 0.5);
-    ctx.fillStyle = palette.creamLight;
-    ctx.fill();
-    ctx.strokeStyle = dotColor;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = dotColor;
-    ctx.beginPath();
-    ctx.arc(x + 8 + dotR, y + tagH * 0.5, dotR, 0, TAU);
-    ctx.fill();
-
-    ctx.fillStyle = palette.ink;
-    ctx.fillText(text, x + 14 + dotR * 2, y + tagH * 0.5 + 0.5);
     ctx.restore();
   }
 
@@ -613,7 +573,6 @@
       golden: 1,
       driftLeft: 0,
       driftRight: 0,
-      driftDepth: 0,
       ticking: 1,
       whisper: Data.zones.golden_mean.whisper,
       whisperAlpha: 0,
@@ -787,9 +746,6 @@
       view.golden = approach(view.golden, inGolden ? 1 : 0, 7, safeDt);
       view.driftLeft = approach(view.driftLeft, zoneId === Config.ZONES.SLACKERS ? 1 : 0, 6, safeDt);
       view.driftRight = approach(view.driftRight, zoneId === Config.ZONES.OVERACHIEVERS ? 1 : 0, 6, safeDt);
-      view.driftDepth = approach(view.driftDepth, clamp(
-        (Math.abs(theta) - params.GOLDEN_MEAN_RAD) / (params.TIPPING_POINT_RAD - params.GOLDEN_MEAN_RAD), 0, 1
-      ), 6, safeDt);
       view.ticking = approach(view.ticking, (!physics || physics.clockTicking) ? 1 : 0, 4, safeDt);
 
       // Whisper: lingers while drifting, fades away after a moment of balance
@@ -841,8 +797,6 @@
       ctx.save();
       drawWhisper(ctx, layout, m, view, palette);
       drawSpiritLevel(ctx, m, view, palette);
-      drawDriftTag(ctx, m, -1, view.driftLeft, view.driftDepth, palette);
-      drawDriftTag(ctx, m, 1, view.driftRight, view.driftDepth, palette);
       drawPlaytime(ctx, m, current.playtimeSeconds, view, palette);
       drawMuteIcon(ctx, m.mute, Boolean(current.muted), view.muteHover, palette);
       m.dock.forEach(function (box) {

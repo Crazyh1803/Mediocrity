@@ -6,9 +6,9 @@
 - **Heavy** (Thick Hardcover Manual) - "Dense and reassuring."
 
 ### Zone Labels
-- **Left Drift** (The Slackers) - "Casually off-center."
+- **Left Drift** - "Casually off-center."
 - **Center Balance** (The Golden Mean) - "Perfect equilibrium."
-- **Right Drift** (The Overachievers) - "Tightly weighted."
+- **Right Drift** - "Tightly weighted."
 
 ### Calm Status Whispers
 - "Feeling a bit light."

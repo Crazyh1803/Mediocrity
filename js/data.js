@@ -35,7 +35,6 @@
     zones: {
       slackers: {
         position: 'Left Drift',
-        label: 'The Slackers',
         description: 'Casually off-center.',
         whisper: 'Feeling a bit light.'
       },
@@ -47,7 +46,6 @@
       },
       overachievers: {
         position: 'Right Drift',
-        label: 'The Overachievers',
         description: 'Tightly weighted.',
         whisper: 'Slightly top-heavy, but okay.'
       }

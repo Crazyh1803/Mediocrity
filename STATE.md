@@ -22,7 +22,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Crowd weight in physics: `Physics.step(world, dt, crowd)` and `computeTorque(world, crowd)` take an optional `Mediocrity.Crowd` crowd (total mass at its centre of mass); `computeTorque` also returns `totalMass` and `centerOfGravity`. The caller runs `Crowd.update`.
 - Crowd in the game loop (`js/main.js`): created on start, updated each fixed step (held while paused or soft-resetting), passed to `Physics.step`. `world.crowd` shares `crowd.figures`, so figures draw, slide off on soft reset and weigh once. Fresh crowd after a soft reset or `app.restart()` (no UI calls it). Tests: `node tests/main.test.js`.
 - Crowd drawing (`drawCrowd` in `js/renderer.js`): small ink figures (head, body, arms, legs), height `beamLength * 0.04` (min 18 px). `walking`/`leaving`/`crossing` swing legs and arms by distance walked; other states hold a still pose. Commuters stay in line with the beam and fade out past an end. Other side figures stand upright on the drawn ground (`layout.groundY`; spots squeezed to fit narrow screens) and step up to the deck within `MIN_SPACING` of an end (steep at the raised end). Jump arcs are shifted to run from the deck to that ground. Draw order: ground, plank, jumpers; items still draw over the crowd. Tests: `node tests/renderer.test.js`, never run; not yet seen in a browser.
-- HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble, drift tags and status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
+- HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests: `node tests/sound.test.js` (game wiring) and `node tests/sound_mapping.test.js` (item mapping, parameters, unknown input, mute), never run; not yet heard in a browser. No default material: an unknown one is silent.
 
 - `tests/physics.test.js` (`node tests/physics.test.js`, no dependencies): torque, damping, mass tiers, zones, soft reset, playtime clock, and classic-script/`file://` checks on `index.html` and `js/*.js`.
@@ -33,7 +33,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
 
 ## Next
-- Tests last ran in run 192 (121 of 122 passed; the failure was the crossing deadlock). Not run since the edge/jump fix: run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/renderer.test.js`, `node tests/main.test.js`, `node tests/sound.test.js` and `node tests/sound_mapping.test.js`; fix any failures.
+- Tests last ran in run 192 (121 of 122 passed; the failure was the crossing deadlock). Not run since the edge/jump fix or the label removal: run `node tests/physics.test.js`, `node tests/crowd.test.js`, `node tests/renderer.test.js`, `node tests/main.test.js`, `node tests/sound.test.js` and `node tests/sound_mapping.test.js`; fix any failures.
 - Open `index.html` and check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -42,10 +42,12 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - Before calling `populateSides` in the game: walkers block crossings, and crossers leave the plank at the far end, which conflicts with "never walk off". On portrait screens the side spots are squeezed to about a third of their spacing, so figures there overlap.
 - Commuters ignore `MIN_SPACING` and `MAX_ON_PLANK`: they overlap each other and walk through waiting side members. An `on-plank` or `standing` figure spawned directly on the plank never leaves or jumps, and blocks crossings.
 - Walkers now stay aboard at `1.0` each, so they can drift out of balance and trigger a soft reset (as can 4 crossers on one half).
-- The level bubble moves toward the heavy (low) side so it matches the zone names, unlike a real spirit level.
+- The level bubble moves toward the heavy (low) side so it points at the active zone, unlike a real spirit level.
+- `slackers`/`overachievers` remain as internal zone ids (`config.js`, `physics.js`, `data.js`, `hud.js`, tests); they are not shown to players.
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #197 Plan 196, step 1: Remove overachiever and slacker texts: claude_code, done; js/data.js, js/hud.js, notes/ui_copy.md
 - #196 Plan: In Plans #181 and #193 we discussed how the living crowd wou: claude_code, done
 - #195 Plan 193, step 2: Independent review: gemini, done
 - #194 Plan 193, step 1: Keep crowd on both sides of the plank: claude_code, done; decisions.md, js/config.js, js/crowd.js +4 more
@@ -53,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. From Milest
 - #192 Plan 181, step 11: Independent review: gemini, done
 - #191 Plan 181, step 10: Update project state notes: claude_code, done; decisions.md
 - #190 Plan 181, step 9: Crowd behaviour tests: claude_code, done; tests/crowd.test.js, tests/physics.test.js
-- #189 Plan 181, step 8: Draw crowd on both sides and the plank: claude_code, done; js/renderer.js, tests/renderer.test.js
