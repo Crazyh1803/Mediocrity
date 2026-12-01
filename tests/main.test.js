@@ -135,6 +135,39 @@ test('a soft reset leaves figures off the plank in the scene, and jumps still la
   assert.ok(state.crowd.nextId > walker.id);
 });
 
+test('the crowd gets only the resting items, as plain beam-unit data', () => {
+  const { state, app, Config, Physics, Crowd } = bootGame();
+  const resting = Physics.placeObject(state.physics, 'light', -0.3);
+  Physics.dropObject(state.physics, 'heavy', 0.5); // Still falling
+  const update = Crowd.update;
+  let seen = null;
+  Crowd.update = (crowd, dt, theta, objects) => {
+    seen = objects;
+    return update(crowd, dt, theta, objects);
+  };
+
+  app.stepOnce();
+
+  assert.deepEqual(Array.from(seen, (o) => ({ ...o })),
+    [{ id: resting.id, x: -0.3, radius: Config.WEIGHT_TIERS.light.radiusNorm }]);
+});
+
+test('a commuter in the game hops over a small item', () => {
+  const { state, app, Config, Physics, Crowd } = bootGame();
+  Config.CROWD.HOP_CHANCE = 1;
+  Physics.placeObject(state.physics, 'light', 0.3);
+  const figure = Crowd.spawn(state.crowd, { x: 0.2, direction: 1, state: 'leaving' });
+
+  let hopped = false;
+  for (let i = 0; i < 200; i++) {
+    app.stepOnce();
+    hopped = hopped || figure.lift > 0;
+  }
+
+  assert.ok(hopped);
+  assert.equal(figure.lift, undefined);
+});
+
 test('a soft reset clears the plank, holds the spawner, then restarts it', () => {
   const { state, app, Physics, Crowd } = bootGame();
   const before = state.crowd;

@@ -1458,3 +1458,192 @@ test('over a seeded run with default config, crossings, hangouts and poses all o
     assert.ok(sawCrossing >= 10, 'crossings were starved: ' + sawCrossing);
   });
 });
+
+// -----------------------------------------------------------------------------
+// Items on the plank: hopping and leaning
+// -----------------------------------------------------------------------------
+const SMALL = Config.WEIGHT_TIERS.light.radiusNorm;
+const LARGE = Config.WEIGHT_TIERS.heavy.radiusNorm;
+
+test('item thresholds split the weight tiers into small and large', () => {
+  const tiers = Config.WEIGHT_TIERS;
+  assert.ok(tiers.light.radiusNorm <= SETTINGS.SMALL_OBJECT_MAX_RADIUS);
+  assert.ok(tiers.medium.radiusNorm >= SETTINGS.LARGE_OBJECT_MIN_RADIUS);
+  assert.ok(SETTINGS.SMALL_OBJECT_MAX_RADIUS < SETTINGS.LARGE_OBJECT_MIN_RADIUS);
+  assert.ok(SETTINGS.POSE_SHAPES[SETTINGS.LEAN_POSE]);
+});
+
+test('a commuter hops over a small item in an arc that stays on the plank', () => {
+  withCrowdConfig({ HOP_CHANCE: 1 }, () => {
+    for (const direction of [-1, 1]) {
+      const crowd = steadyCrowd();
+      crowd.timeToNextWave = 1e6;
+      const figure = Crowd.spawn(crowd, { x: 0, direction, state: LEAVING });
+      const items = [{ id: 1, x: 0.3 * direction, radius: SMALL }];
+      const reach = SMALL + SETTINGS.HOP_CLEARANCE;
+      let top = 0;
+
+      for (let i = 0; i < Math.round(5 / STEP); i++) {
+        const before = figure.x;
+        Crowd.update(crowd, STEP, 0, items);
+        assert.ok((figure.x - before) * direction > 0, 'stopped walking');
+        if (figure.lift > 0) {
+          assert.ok(Math.abs(figure.x - items[0].x) <= reach + 1e-9);
+          assert.equal(figure.side, Crowd.SIDES.PLANK);
+          assert.equal(figure.state, LEAVING);
+          top = Math.max(top, figure.lift);
+        }
+      }
+      assert.ok(top > 0.9 * SETTINGS.HOP_HEIGHT && top <= SETTINGS.HOP_HEIGHT + 1e-9, 'top ' + top);
+      assert.equal(figure.hop, undefined);
+      assert.equal(figure.lift, undefined);
+    }
+  });
+});
+
+test('no hop for a large item, a failed chance, or a landing past the plank end', () => {
+  const cases = [
+    { chance: 1, item: { id: 1, x: 0.3, radius: LARGE } },
+    { chance: 0, item: { id: 1, x: 0.3, radius: SMALL } },
+    { chance: 1, item: { id: 1, x: 0.98, radius: SMALL } }
+  ];
+  for (const { chance, item } of cases) {
+    withCrowdConfig({ HOP_CHANCE: chance, LEAN_CHANCE: 1 }, () => {
+      const crowd = steadyCrowd();
+      crowd.timeToNextWave = 1e6;
+      const figure = Crowd.spawn(crowd, { x: item.x - 0.2, direction: 1, state: LEAVING });
+      for (let i = 0; i < Math.round(2.5 / STEP); i++) {
+        Crowd.update(crowd, STEP, 0, [item]);
+        assert.equal(figure.hop, undefined);
+        assert.equal(figure.lean, undefined);
+      }
+    });
+  }
+});
+
+test('a crosser whose stop falls inside a hop makes it on landing', () => {
+  const { ON_PLANK } = Crowd.STATES;
+  withCrowdConfig({ HOP_CHANCE: 1, JUMP_CHANCE: 0, PLANK_STOP_CHANCE: 1, POSE_CHANCE: 0 }, () => {
+    const crowd = steadyCrowd(); // The stop is at the plank centre
+    crowd.timeToNextWave = 1e6;
+    const figure = ready(crowd, -1, 1);
+    const items = [{ id: 1, x: -0.02, radius: SMALL }];
+    let hopped = false;
+
+    for (let i = 0; figure.state !== ON_PLANK; i++) {
+      assert.ok(i * STEP < 30, 'never stopped');
+      Crowd.update(crowd, STEP, 0, items);
+      hopped = hopped || figure.lift > 0;
+    }
+    assert.ok(hopped);
+    near(figure.x, items[0].x + SMALL + SETTINGS.HOP_CLEARANCE);
+    assert.equal(figure.lift, undefined);
+  });
+});
+
+test('a crosser makes its stop leaning on a large item, then finishes crossing', () => {
+  const { IDLE, ON_PLANK, POSING } = Crowd.STATES;
+  withCrowdConfig({
+    LEAN_CHANCE: 1,
+    LEAN_DURATION_MIN_SEC: 2,
+    LEAN_DURATION_MAX_SEC: 2,
+    JUMP_CHANCE: 0,
+    PLANK_STOP_CHANCE: 1,
+    POSE_CHANCE: 0,
+    HANGOUT_CHANCE: 0
+  }, () => {
+    const crowd = steadyCrowd();
+    crowd.timeToNextWave = 1e6;
+    const figure = ready(crowd, -1, 1);
+    const items = [{ id: 1, x: -0.4, radius: LARGE }];
+
+    for (let i = 0; figure.state !== POSING; i++) {
+      assert.ok(i * STEP < 30, 'never leaned');
+      Crowd.update(crowd, STEP, 0, items);
+    }
+    const gap = items[0].x - figure.x - LARGE;
+    assert.ok(gap >= 0 && gap <= SETTINGS.LEAN_REACH + 1e-9, 'gap ' + gap);
+    assert.equal(figure.pose, SETTINGS.LEAN_POSE);
+    assert.equal(Crowd.getOccupancy(crowd), 1);
+
+    const spot = figure.x;
+    Crowd.update(crowd, 1, 0, items);
+    assert.equal(figure.state, POSING);
+    assert.equal(figure.x, spot);
+    Crowd.update(crowd, 1.1, 0, items);
+    assert.equal(figure.state, ON_PLANK);
+    assert.equal(figure.lean, undefined);
+    assert.equal(figure.pose, undefined);
+
+    for (let i = 0; figure.state !== IDLE; i++) {
+      assert.ok(i * STEP < 40, 'never arrived');
+      Crowd.update(crowd, STEP, 0, items);
+      assert.notEqual(figure.state, POSING, 'leaned twice on one item');
+    }
+    assert.equal(figure.side, Crowd.SIDES.RIGHT);
+  });
+});
+
+test('an idle figure on the plank leans, returns to idle, and stops early if the item goes', () => {
+  const { IDLE, POSING } = Crowd.STATES;
+  withCrowdConfig({ LEAN_CHANCE: 1, LEAN_DURATION_MIN_SEC: 2, LEAN_DURATION_MAX_SEC: 2 }, () => {
+    for (const removed of [false, true]) {
+      const crowd = steadyCrowd();
+      crowd.timeToNextWave = 1e6;
+      const figure = Crowd.spawn(crowd, { x: 0, direction: 1, state: IDLE });
+      const items = [{ id: 1, x: LARGE + 0.01, radius: LARGE }];
+
+      Crowd.update(crowd, STEP, 0, items);
+      assert.equal(figure.state, POSING);
+      near(Crowd.getTotalMass(crowd), SETTINGS.SILHOUETTE_MASS);
+
+      Crowd.update(crowd, removed ? STEP : 2.1, 0, removed ? [] : items);
+      assert.equal(figure.state, IDLE);
+      assert.equal(figure.lean, undefined);
+      assert.equal(figure.pose, undefined);
+
+      Crowd.update(crowd, STEP, 0, items);
+      assert.equal(figure.state, IDLE, 'leaned twice on one item');
+    }
+  });
+});
+
+test('over seeded runs with items on the plank, the crossing rules still hold', () => {
+  const { IDLE } = Crowd.STATES;
+  const items = [
+    { id: 1, x: -0.6, radius: SMALL },
+    { id: 2, x: -0.2, radius: LARGE },
+    { id: 3, x: 0.25, radius: SMALL },
+    { id: 4, x: 0.65, radius: LARGE }
+  ];
+  withJumpChance(0, () => {
+    for (const seed of [1, 2, 3]) {
+      const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: seeded(seed) }));
+      crowd.timeToNextWave = 1e9;
+      const members = Array.from(crowd.figures);
+      let hops = 0;
+      let leans = 0;
+      let arrivals = 0;
+
+      for (let i = 0; i < Math.round(900 / STEP); i++) {
+        const before = members.map((f) => ({ x: f.x, state: f.state, hop: f.hop, lean: f.lean }));
+        Crowd.update(crowd, STEP, 0, items);
+        assertApart(members, 'seed ' + seed + ' tick ' + i);
+        assert.ok(Crowd.getOccupancy(crowd) <= SETTINGS.MAX_ON_PLANK);
+        members.forEach((f, n) => {
+          const was = before[n];
+          if (was.hop) {
+            assert.notEqual(f.x, was.x, 'hung in mid-air, seed ' + seed + ' tick ' + i);
+          }
+          hops += f.hop && !was.hop ? 1 : 0;
+          leans += f.lean && !was.lean ? 1 : 0;
+          const crossing = was.state === Crowd.STATES.CROSSING;
+          arrivals += crossing && f.state === IDLE ? 1 : 0;
+        });
+      }
+      assert.ok(hops > 0, 'no hops, seed ' + seed);
+      assert.ok(leans > 0, 'no leans, seed ' + seed);
+      assert.ok(arrivals >= 10, 'crossings stalled, seed ' + seed);
+    }
+  });
+});

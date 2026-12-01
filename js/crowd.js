@@ -18,7 +18,8 @@
   //                 near the plank middle (may hold a pose while staying), then
   //                 returns to idle on its side
   //   posing      - holds a random pose (figure.pose from Config.CROWD.POSES)
-  //                 for a random duration, then returns to idle
+  //                 for a random duration, then returns to idle; or leans on an
+  //                 item on the plank (figure.lean, see Items below)
   //   jumping     - flies off the plank, then is idle on the side it landed on
   //   standing    - update() does not move them
   // A figure on the plank weighs on the beam unless it is jumping. Figures in
@@ -84,6 +85,22 @@
   // returning to 'idle'. Figures paused in 'on-plank' or staying in 'hanging-out'
   // may also hold figure.pose (without changing state), cleared when the pose
   // ends or when they resume moving.
+  //
+  // Items: update() takes an optional list of the things lying on the plank, as
+  // plain { id, x, radius } in beam units. A figure considers each item once per
+  // trip.
+  //   - hop: a crosser or commuter reaching an item no larger than
+  //     SMALL_OBJECT_MAX_RADIUS hops over it (chance HOP_CHANCE). It walks on at
+  //     its own pace while figure.lift (height above the wood) follows an arc
+  //     from figure.hop.fromX to figure.hop.toX, both on the plank. A crosser
+  //     only hops if nobody ahead is in the way of its landing, and a stop due
+  //     before the landing is made there instead
+  //   - lean: with an item of LARGE_OBJECT_MIN_RADIUS or more just ahead (chance
+  //     LEAN_CHANCE), a figure stopped 'on-plank' or idle on the plank turns to
+  //     'posing' with LEAN_POSE, then returns to that state. A crosser that has
+  //     yet to make its stop may make it beside the item: it leans, then is
+  //     'on-plank' as at any stop. A leaning crosser still counts as on its way.
+  //     The lean ends early if the item goes
 
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
   var Config = Mediocrity.Config;
@@ -194,10 +211,14 @@
     return poses[Math.floor(rng() * poses.length)];
   }
 
-  // True from setting off until arrival, including any stop on the plank
+  function isLeaning(figure) {
+    return figure.state === STATES.POSING && Boolean(figure.lean);
+  }
+
+  // True from setting off until arrival, including any stop or lean on the plank
   function isInTransit(figure) {
-    return (figure.state === STATES.CROSSING || figure.state === STATES.ON_PLANK) &&
-      isFiniteNumber(figure.targetX);
+    return (figure.state === STATES.CROSSING || figure.state === STATES.ON_PLANK ||
+      isLeaning(figure)) && isFiniteNumber(figure.targetX);
   }
 
   // Active side-spot hangout (a figure merely spawned as 'hanging-out' is not)
@@ -533,6 +554,10 @@
       var figure = transit[i];
       var direction = figure.direction;
 
+      if (isLeaning(figure)) {
+        continue; // updateActivePoses times the lean
+      }
+
       if (figure.state === STATES.ON_PLANK) {
         figure.stayTime -= dt;
         if (figure.stayTime > 0) {
@@ -722,6 +747,7 @@
     figure.direction = next.direction;
     figure.targetX = next.targetX;
     delete figure.queued;
+    delete figure.metObjects; // A new trip: every item is new again
     if (crowd.rng() < settings.PLANK_STOP_CHANCE) {
       figure.stopX = randomBetween(crowd.rng,
         settings.PLANK_LEFT_X + settings.MIN_SPACING, settings.PLANK_RIGHT_X - settings.MIN_SPACING);
@@ -1105,11 +1131,31 @@
     }
   }
 
+  // Count down a lean; when its time is up or the item has gone, go back to the
+  // state it started from
+  function updateLean(crowd, figure, dt, objects) {
+    figure.poseTime -= dt;
+    var itemThere = objects.some(function (item) {
+      return item.id === figure.lean.objectId;
+    });
+    if (figure.poseTime > 0 && itemThere) {
+      return;
+    }
+    figure.state = figure.lean.returnTo;
+    delete figure.lean;
+    clearPose(figure);
+    if (figure.state === STATES.ON_PLANK) {
+      figure.poseChecked = true; // No second pose straight after the lean
+    }
+  }
+
   // Count down active poses and clean up stale pose/idle waits on moving figures
-  function updateActivePoses(crowd, dt) {
+  function updateActivePoses(crowd, dt, objects) {
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
-      if (figure.state === STATES.POSING) {
+      if (isLeaning(figure)) {
+        updateLean(crowd, figure, dt, objects);
+      } else if (figure.state === STATES.POSING) {
         if (!figure.pose) {
           figure.pose = randomPose(crowd.rng);
         }
@@ -1188,12 +1234,149 @@
     }
   }
 
+  // True the first time only that figure considers that item
+  function meetObject(figure, item) {
+    if (!figure.metObjects) {
+      figure.metObjects = {};
+    }
+    if (figure.metObjects[item.id]) {
+      return false;
+    }
+    figure.metObjects[item.id] = true;
+    return true;
+  }
+
+  function endHop(figure) {
+    delete figure.hop;
+    delete figure.lift;
+  }
+
+  // Set figure.lift from how far along its hop a figure has walked
+  function followHop(figure) {
+    var hop = figure.hop;
+    var progress = (figure.x - hop.fromX) / (hop.toX - hop.fromX);
+    var moving = figure.state === STATES.CROSSING || figure.state === STATES.LEAVING;
+    if (!moving || !(progress < 1 - EPSILON)) {
+      endHop(figure);
+      return;
+    }
+    var u = Math.max(0, progress);
+    figure.lift = Config.CROWD.HOP_HEIGHT * 4 * u * (1 - u);
+  }
+
+  // A crosser must be able to walk the whole hop, or it would hang in mid-air
+  // behind the one ahead (who only ever moves further away)
+  function isHopClear(crowd, figure, toX) {
+    if (figure.state === STATES.LEAVING) {
+      return true; // Commuters walk through others
+    }
+    return crowd.figures.every(function (other) {
+      if (other === figure || !isInTransit(other) ||
+          (other.x - figure.x) * figure.direction <= 0) {
+        return true;
+      }
+      return (other.x - toX) * figure.direction >= Config.CROWD.MIN_SPACING - EPSILON;
+    });
+  }
+
+  // Take off if a small item is just ahead and the landing is on the plank
+  function startHop(crowd, figure, objects) {
+    var settings = Config.CROWD;
+    var direction = figure.direction;
+
+    for (var i = 0; i < objects.length; i++) {
+      var item = objects[i];
+      if (item.radius > settings.SMALL_OBJECT_MAX_RADIUS) {
+        continue;
+      }
+      var reach = item.radius + settings.HOP_CLEARANCE;
+      var distance = (item.x - figure.x) * direction;
+      var toX = item.x + direction * reach;
+      if (distance <= 0 || distance > reach || getSide(toX) !== SIDES.PLANK ||
+          !isHopClear(crowd, figure, toX) || !meetObject(figure, item) ||
+          crowd.rng() >= settings.HOP_CHANCE) {
+        continue;
+      }
+      figure.hop = { fromX: figure.x, toX: toX };
+      figure.lift = 0;
+      // A stop due on the way over is made on landing
+      if (isFiniteNumber(figure.stopX) && (toX - figure.stopX) * direction > 0) {
+        figure.stopX = toX;
+      }
+      return;
+    }
+  }
+
+  // Lean on a large item just ahead, if this figure is stopped there or still
+  // has a stop to make
+  function startLean(crowd, figure, objects) {
+    var settings = Config.CROWD;
+    var stopped = figure.state === STATES.ON_PLANK || figure.state === STATES.IDLE;
+    var stopDue = figure.state === STATES.CROSSING && isInTransit(figure) &&
+      isFiniteNumber(figure.stopX) &&
+      // Only where a stop could be: clear of both plank ends
+      figure.x >= settings.PLANK_LEFT_X + settings.MIN_SPACING &&
+      figure.x <= settings.PLANK_RIGHT_X - settings.MIN_SPACING;
+    if (!stopped && !stopDue) {
+      return;
+    }
+
+    for (var i = 0; i < objects.length; i++) {
+      var item = objects[i];
+      if (item.radius < settings.LARGE_OBJECT_MIN_RADIUS) {
+        continue;
+      }
+      // From the figure to the item's near edge
+      var gap = (item.x - figure.x) * figure.direction - item.radius;
+      if (gap < -EPSILON || gap > settings.LEAN_REACH + EPSILON || !meetObject(figure, item) ||
+          crowd.rng() >= settings.LEAN_CHANCE) {
+        continue;
+      }
+      if (stopDue) {
+        delete figure.stopX;
+        figure.stayTime = randomBetween(crowd.rng,
+          settings.PLANK_STAY_MIN_SEC, settings.PLANK_STAY_MAX_SEC);
+      }
+      clearPose(figure);
+      figure.lean = {
+        objectId: item.id,
+        returnTo: figure.state === STATES.IDLE ? STATES.IDLE : STATES.ON_PLANK
+      };
+      figure.state = STATES.POSING;
+      figure.pose = settings.LEAN_POSE;
+      figure.poseTime = randomBetween(crowd.rng,
+        settings.LEAN_DURATION_MIN_SEC, settings.LEAN_DURATION_MAX_SEC);
+      return;
+    }
+  }
+
+  // Carry on hops under way, and let figures on the plank react to items
+  function interactWithObjects(crowd, objects) {
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var figure = crowd.figures[i];
+      if (figure.hop) {
+        followHop(figure);
+      }
+      if (figure.hop || figure.side !== SIDES.PLANK) {
+        continue;
+      }
+      if (figure.state === STATES.LEAVING || (figure.state === STATES.CROSSING && isInTransit(figure))) {
+        startHop(crowd, figure, objects);
+      }
+      if (!figure.hop && figure.state !== STATES.LEAVING) {
+        startLean(crowd, figure, objects);
+      }
+    }
+  }
+
   // thetaRad (optional): beam tilt, used for the take-off height of a jump
-  function update(crowd, dt, thetaRad) {
+  // objects (optional): items lying on the plank, each { id, x, radius }
+  function update(crowd, dt, thetaRad, objects) {
     if (!isFiniteNumber(dt) || dt <= 0) {
       return crowd;
     }
     var theta = isFiniteNumber(thetaRad) ? thetaRad : 0;
+    var items = objects || [];
 
     var minX = Config.CROWD.PLANK_LEFT_X;
     var maxX = Config.CROWD.PLANK_RIGHT_X;
@@ -1229,7 +1412,9 @@
     endCommutes(crowd, theta);
     moveCrossers(crowd, dt, theta);
     moveHangouts(crowd, dt);
-    updateActivePoses(crowd, dt);
+    updateActivePoses(crowd, dt, items);
+    // After movement, so hops and leans start from where figures now are
+    interactWithObjects(crowd, items);
     var turn = getTurn(crowd);
     moveQueue(crowd, dt, turn);
     if (!hadAirborne) {

@@ -130,6 +130,20 @@
     JUMP_CHANCE: 0.3,
     JUMP_UP_SPEED: 0.7, // Take-off speed upward; gravity is PHYSICS.DROP_GRAVITY
 
+    // Items on the plank, by radius in beam units (see WEIGHT_TIERS radiusNorm):
+    // up to SMALL_OBJECT_MAX_RADIUS is hopped over, from LARGE_OBJECT_MIN_RADIUS
+    // up can be leaned on, and anything between is ignored
+    SMALL_OBJECT_MAX_RADIUS: 0.05,
+    LARGE_OBJECT_MIN_RADIUS: 0.055,
+    HOP_CHANCE: 0.85, // Chance a crosser or commuter hops a small item in its way
+    HOP_HEIGHT: 0.08, // Top of the hop above the wood, about one figure's height
+    HOP_CLEARANCE: 0.015, // Take-off and landing distance from the item's edge
+    LEAN_CHANCE: 0.5, // Chance a figure leans on a large item just ahead of it
+    LEAN_REACH: 0.025, // Furthest it stands from the item's edge
+    LEAN_POSE: 'leaning', // A name from POSE_SHAPES
+    LEAN_DURATION_MIN_SEC: 2.0,
+    LEAN_DURATION_MAX_SEC: 5.0,
+
     // Hangout: idle side members may stroll to another spot on their side or
     // gather near the plank middle, stay a while, then settle back to idle
     HANGOUT_WAIT_MIN_SEC: 4.0,

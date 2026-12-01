@@ -599,6 +599,18 @@
       state.physics.crowd = state.crowd.figures;
     }
 
+    // Items lying on the plank, as the plain beam-unit data the crowd reads
+    function getPlankObjects(world) {
+      if (!world || !world.objects) {
+        return [];
+      }
+      return world.objects.filter(function (obj) {
+        return obj.state === 'resting';
+      }).map(function (obj) {
+        return { id: obj.id, x: obj.x, radius: obj.radiusNorm };
+      });
+    }
+
     function stepWorld(dt) {
       var world = state.physics;
       var crowd = state.crowd;
@@ -607,7 +619,7 @@
       // Crowd.update also runs the commute-wave spawner. Both are held during a
       // soft reset so nobody new walks onto the beam while it clears.
       if (crowd && !wasResetting) {
-        Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0);
+        Mediocrity.Crowd.update(crowd, dt, world ? world.theta : 0, getPlankObjects(world));
       } else if (crowd) {
         Mediocrity.Crowd.moveJumpers(crowd, dt); // Nobody hangs in mid-air
       }

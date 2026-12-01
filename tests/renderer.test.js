@@ -97,6 +97,17 @@ test('plank members stand on the deck and tilt with it', () => {
   }
 });
 
+test('a hopping figure is drawn above the deck, square to the beam', () => {
+  const figure = spawn({ x: 0.5, state: 'leaving' });
+  figure.lift = 0.08;
+  const [at] = draw([figure]);
+  const deck = deckPoint(0.5);
+  const lift = 0.08 * WIDE.beamHalfLength;
+  assertNear(at.x, deck.x + Math.sin(THETA) * lift);
+  assertNear(at.y, deck.y - Math.cos(THETA) * lift);
+  assert.equal(at.rotation, THETA);
+});
+
 test('a crosser steps between deck and ground without a jolt', () => {
   const edge = Config.CROWD.PLANK_RIGHT_X;
   const figure = spawn({ x: edge, state: 'crossing' });

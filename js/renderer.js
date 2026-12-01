@@ -1524,9 +1524,11 @@
     }
 
     var pos = getObjectScreenPosition(person, layout, theta);
+    // A hop over an item: height above the deck, square to the beam
+    var lift = person.state === 'sliding' ? 0 : (person.lift || 0) * layout.beamHalfLength;
     return {
-      x: pos.x,
-      y: pos.y,
+      x: pos.x + Math.sin(theta) * lift,
+      y: pos.y - Math.cos(theta) * lift,
       rotation: typeof person.rotation === 'number' ? person.rotation : theta,
       layer: CROWD_LAYER.PLANK
     };
