@@ -257,7 +257,7 @@
     var rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
     return {
       rng: rng,
-      // Optional calmer-crowd tuning (Zen); null leaves Config.CROWD as is
+      // Optional mode-specific settings
       tuning: opts.tuning || null,
       nextId: 1,
       figures: [], // Mutated in place, so the array can be shared
@@ -311,11 +311,11 @@
     return figure;
   }
 
-  // Add SIZE_PER_SIDE idle residents to each half of the plank, mirrored, so
+  // Add idle residents to each half of the plank, mirrored, so
   // their weight balances. Each faces the centre
   function populateSides(crowd) {
     var settings = Config.CROWD;
-    var n = settings.SIZE_PER_SIDE;
+    var n = crowd.tuning && crowd.tuning.sizePerSide || settings.SIZE_PER_SIDE;
     for (var i = 1; i <= n; i++) {
       var x = settings.SPOT_LIMIT * (i - 0.25) / n;
       spawn(crowd, { x: -x, direction: 1, state: STATES.IDLE });
@@ -1341,7 +1341,7 @@
 
   // Idle residents run down their wait, then pick their next activity
   function updateRoutines(crowd) {
-    var settings = Config.CROWD;
+    var minFigures = crowd.tuning && crowd.tuning.minFigures || Config.CROWD.MIN_FIGURES;
     for (var i = 0; i < crowd.figures.length; i++) {
       var figure = crowd.figures[i];
       if (figure.state !== STATES.IDLE || !isFree(figure) || figure.routineTime > 0) {
@@ -1366,7 +1366,7 @@
       } else if (activity === 'carry') {
         started = startCarry(crowd, [figure], false);
       } else if (activity === 'leave') {
-        started = countStaying(crowd) > settings.MIN_FIGURES && canWalk(crowd, false);
+        started = countStaying(crowd) > minFigures && canWalk(crowd, false);
         if (started) {
           startExit(crowd, figure);
         }
@@ -1482,12 +1482,13 @@
     if (crowd.timeToNextWave <= 0) {
       var tune = crowd.tuning;
       var maxFigures = tune && tune.maxFigures ? tune.maxFigures : settings.MAX_FIGURES;
+      var minFigures = tune && tune.minFigures ? tune.minFigures : settings.MIN_FIGURES;
       var intervalScale = tune && tune.waveIntervalScale ? tune.waveIntervalScale : 1;
       var room = maxFigures - crowd.figures.length - pending.length;
       if (room > 0) {
         queueWave(crowd, room);
       }
-      crowd.timeToNextWave = (crowd.figures.length + pending.length < settings.MIN_FIGURES
+      crowd.timeToNextWave = (crowd.figures.length + pending.length < minFigures
         ? settings.WAVE_INTERVAL_MIN_SEC
         : nextWaveInterval(crowd.rng)) * intervalScale;
     }

@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. Two stem songs (Porch Light Glow, Dusty Crate Loop) are registered. The opening title menu, screen manager, Back navigation, and mode-gated game loop are in place with placeholder screens for Zen Mode, Arcade, Settings, and Credits. All 151 automated tests pass (`node --test tests/`). Desktop and portrait browser checks remain unverified.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection and Arcade difficulty selection. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. All 152 automated tests pass. Desktop and portrait browser checks remain unverified.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
@@ -15,7 +15,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
-- Six residents start on the plank. Waves from the centre fill open spots up to ten figures. Residents walk past one another and fade out when walking or jumping off.
+- Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
 - Residents stroll, talk in groups, pose, flow through yoga, sit in a butterfly pose to meditate, dance, and spar in pairs. They lean on objects, swim in mugs, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
@@ -25,7 +25,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Menu sub-screens (`zen`, `arcade`, `settings`, `credits`) are placeholders awaiting theme select, difficulty select, audio settings, and credits links.
+- Settings and Credits are placeholders awaiting audio settings and credits links.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
 
@@ -42,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #218 Plan 213, step 5: Arcade mode difficulty select: codex, done; .ai/plans/arcade-difficulty.md, js/config.js, js/crowd.js +2 more
 - #217 Plan 213, step 4: Zen Mode with theme select: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
 - #216 Plan 213, step 3: Title screen and back navigation: gemini, done; index.html, js/hud.js, js/input.js +4 more
 - #215 Plan 213, step 2: Add third song to rotation: claude_code, done; js/songs.js
@@ -49,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #213 Plan: Add an opening screen menu and the features behind each choi: claude_code, done
 - #212 Follow-up: First song introduction: claude_code, done; decisions.md, js/songs.js, tests/music.test.js
 - #211 Follow-up: First song introduction: claude_code, done; decisions.md, js/config.js, js/music.js +2 more
-- #210 First song introduction: claude_code, done; decisions.md, index.html, js/config.js +5 more

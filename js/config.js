@@ -400,9 +400,38 @@
     SPEED_SCALE: 0.6 // Residents walk this fraction of normal pace
   };
 
+  // Arcade crowd tuning, in menu order. Start counts are mirrored on the beam.
+  var ARCADE = {
+    easy: {
+      sizePerSide: 2,
+      minFigures: 5,
+      maxFigures: 7,
+      waveIntervalScale: 1.5,
+      waveSizeMax: 2,
+      speedScale: 0.8
+    },
+    medium: {
+      sizePerSide: CROWD.SIZE_PER_SIDE,
+      minFigures: CROWD.MIN_FIGURES,
+      maxFigures: CROWD.MAX_FIGURES,
+      waveIntervalScale: 1,
+      waveSizeMax: CROWD.WAVE_SIZE_MAX,
+      speedScale: 1
+    },
+    hard: {
+      sizePerSide: 4,
+      minFigures: 9,
+      maxFigures: 12,
+      waveIntervalScale: 0.7,
+      waveSizeMax: 4,
+      speedScale: 1.2
+    }
+  };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
     ZEN: ZEN,
+    ARCADE: ARCADE,
     AUDIO: AUDIO,
     DEG_TO_RAD: DEG_TO_RAD,
     RAD_TO_DEG: RAD_TO_DEG,

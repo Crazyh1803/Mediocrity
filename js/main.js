@@ -625,7 +625,17 @@
       arcade: {
         id: SCREENS.ARCADE,
         getButtons: function () {
-          return [createBackButton()];
+          var copy = getMenuCopy();
+          return Object.keys(Config.ARCADE).map(function (difficulty) {
+            return {
+              id: difficulty,
+              action: 'startMode',
+              mode: SCREENS.ARCADE,
+              options: { difficulty: difficulty },
+              label: copy[difficulty],
+              description: copy[difficulty + '_desc']
+            };
+          });
         }
       },
       settings: {
@@ -902,6 +912,13 @@
       }
     }
 
+    function getArcadeTuning() {
+      var difficulty = state.modeOptions && state.modeOptions.difficulty;
+      return Object.prototype.hasOwnProperty.call(Config.ARCADE, difficulty)
+        ? Config.ARCADE[difficulty]
+        : Config.ARCADE.medium;
+    }
+
     // The world shares the crowd's figures array, so the renderer draws the
     // silhouettes, a soft reset slides them off, and their weight counts once.
     // A few residents start on each half of the plank; commute waves bring
@@ -912,14 +929,18 @@
         return;
       }
       var zen = state.mode === 'zen' && Config.ZEN;
-      state.crowd = Mediocrity.Crowd.createCrowd(zen ? {
-        tuning: {
+      var tuning;
+      if (zen) {
+        tuning = {
           waveIntervalScale: zen.WAVE_INTERVAL_SCALE,
           waveSizeMax: zen.WAVE_SIZE_MAX,
           maxFigures: zen.MAX_FIGURES,
           speedScale: zen.SPEED_SCALE
-        }
-      } : undefined);
+        };
+      } else if (state.mode === null || state.mode === SCREENS.ARCADE) {
+        tuning = getArcadeTuning();
+      }
+      state.crowd = Mediocrity.Crowd.createCrowd({ tuning: tuning });
       Mediocrity.Crowd.populateSides(state.crowd);
       state.physics.crowd = state.crowd.figures;
     }
@@ -1132,7 +1153,9 @@
         state.physics.noFail = Boolean(zen && zen.NO_FAIL);
         state.physics.noFailFraction = zen ? zen.MAX_TILT_FRACTION : 0.9;
       }
-      if (hadSession || zen) {
+      var needsArcadeCrowd = state.mode === SCREENS.ARCADE && state.crowd &&
+        state.crowd.tuning !== getArcadeTuning();
+      if (hadSession || zen || needsArcadeCrowd) {
         restart();
       }
       if (state.screen !== SCREENS.GAME) {

@@ -322,7 +322,7 @@ test('mouse clicks navigate from title to every placeholder screen and Back to t
   }
 });
 
-test('keyboard arrows and Enter navigate title menu to each placeholder screen and back without double-firing', () => {
+test('keyboard arrows and Enter navigate title menu to each screen and back without double-firing', () => {
   const ui = bootUI();
 
   assert.equal(ui.state.menuFocusIndex, 0);
@@ -338,11 +338,12 @@ test('keyboard arrows and Enter navigate title menu to each placeholder screen a
   assert.equal(ui.screens.getCurrent(), 'title');
   assert.equal(ui.state.menuFocusIndex, 0);
 
-  // ArrowDown -> Arcade (1), Enter -> arcade, Enter -> title
+  // ArrowDown -> Arcade (1), Enter -> arcade, ArrowUp wraps to Back
   ui.dispatchWindow('keydown', { key: 'ArrowDown' });
   assert.equal(ui.state.menuFocusIndex, 1);
   ui.dispatchWindow('keydown', { key: 'Enter' });
   assert.equal(ui.screens.getCurrent(), 'arcade');
+  ui.dispatchWindow('keydown', { key: 'ArrowUp' });
   ui.dispatchWindow('keydown', { key: 'Enter' });
   assert.equal(ui.screens.getCurrent(), 'title');
 
@@ -423,6 +424,57 @@ test('touch taps on canvas navigate to placeholder screens and back (PointerEven
     changedTouches: [{ identifier: 1, clientX: cx, clientY: cy }]
   });
   assert.equal(uiTouch.screens.getCurrent(), 'credits');
+});
+
+test('Arcade menu uses the specified copy and starts each difficulty with its configured crowd', () => {
+  const ui = bootUI();
+  const { Config } = ui.Mediocrity;
+  const copy = parseMenuCopy();
+  const button = (id) => ui.screenRoot.children.find((b) => b.getAttribute('data-screen-button') === id);
+
+  ui.clearDrawnText();
+  button('arcade').click();
+  assert.equal(ui.state.running, false);
+  assert.deepEqual(ui.screenRoot.children.map((b) => b.getAttribute('data-screen-button')),
+    ['easy', 'medium', 'hard', 'back']);
+  const texts = ui.drawnText.map((entry) => entry.text);
+  for (const key of ['easy', 'easy_desc', 'medium', 'medium_desc', 'hard', 'hard_desc', 'back']) {
+    assert.ok(texts.includes(copy[key]), key);
+  }
+
+  for (const difficulty of ['hard', 'easy', 'medium']) {
+    button(difficulty).click();
+    assert.equal(ui.screens.getCurrent(), 'game');
+    assert.equal(ui.state.running, true);
+    assert.equal(ui.state.mode, 'arcade');
+    assert.equal(ui.state.modeOptions.difficulty, difficulty);
+    const tuning = Config.ARCADE[difficulty];
+    const { crowd, physics } = ui.state;
+    assert.equal(crowd.figures.length, 2 * tuning.sizePerSide);
+    assert.equal(crowd.figures.filter((figure) => figure.x < 0).length, tuning.sizePerSide);
+    assert.equal(physics.crowd, crowd.figures);
+    assert.ok(crowd.timeToNextWave >= Config.CROWD.WAVE_INTERVAL_MIN_SEC * tuning.waveIntervalScale);
+    assert.ok(crowd.timeToNextWave <= Config.CROWD.WAVE_INTERVAL_MAX_SEC * tuning.waveIntervalScale);
+    assert.ok(crowd.figures.every((figure) => figure.speed === Config.CROWD.CASUAL_WALK_SPEED * tuning.speedScale));
+
+    physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
+    ui.app.stepOnce();
+    assert.equal(physics.mode, 'soft_reset');
+    button('back').click();
+    assert.equal(ui.screens.getCurrent(), 'arcade');
+    assert.equal(ui.state.running, false);
+  }
+
+  button('back').click();
+  button('zen').click();
+  button('theme-everyday_desk').click();
+  assert.equal(ui.state.crowd.figures.length, 2 * Config.CROWD.SIZE_PER_SIDE);
+  const { physics } = ui.state;
+  const resetCount = physics.softResetCount;
+  physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
+  ui.app.stepOnce();
+  assert.equal(physics.softResetCount, resetCount);
+  assert.ok(physics.theta <= physics.params.TIPPING_POINT_RAD * Config.ZEN.MAX_TILT_FRACTION);
 });
 
 test('game loop runs only when a mode is started and stops when navigating back', () => {
