@@ -7,7 +7,7 @@
   },
   "status": "running",
   "created_at": "2026-12-02T21:44:04+00:00",
-  "last_run_id": 233,
+  "last_run_id": 234,
   "steps": [
     {
       "number": 1,
@@ -23,7 +23,7 @@
       "hint": "",
       "final": false,
       "agent": "",
-      "status": "running",
+      "status": "done",
       "run_id": 233
     },
     {
@@ -40,8 +40,8 @@
       "hint": "",
       "final": false,
       "agent": "",
-      "status": "pending",
-      "run_id": null
+      "status": "running",
+      "run_id": 234
     },
     {
       "number": 3,
