@@ -52,6 +52,30 @@
           overachievers: CUT_AT_EDGE
         }
       ]
+    },
+    {
+      id: 'dusty-crate-loop',
+      title: 'Dusty Crate Loop',
+      stems: [
+        {
+          id: 'other',
+          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_other.m4a',
+          slackers: FULL,
+          overachievers: FULL
+        },
+        {
+          id: 'bass',
+          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_bass.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        },
+        {
+          id: 'drums',
+          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_drums.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        }
+      ]
     }
   ];
 
