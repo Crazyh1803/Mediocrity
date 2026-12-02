@@ -437,7 +437,7 @@
   }
 
   // Walk off the plank end in the given direction (the nearer one by default),
-  // maybe jumping off it. Carriers always walk
+  // maybe jumping off it.
   function startExit(crowd, figure, direction) {
     var dir = direction || (figure.x < 0 ? -1 : 1);
     var jump = !figure.carry && crowd.rng() < Config.CROWD.JUMP_CHANCE;
@@ -451,9 +451,10 @@
     var settings = Config.CROWD;
     var landX = getEdgeX(figure.direction) + figure.direction * settings.JUMP_REACH;
     var startY = -figure.x * Math.sin(thetaRad);
+    var upSpeed = figure.carry ? settings.CARRY_JUMP_UP_SPEED : settings.JUMP_UP_SPEED;
     figure.jump = {
       arc: Mediocrity.Physics.createJumpArc(figure.x, startY, landX, Config.PHYSICS.GROUND_Y,
-        settings.JUMP_UP_SPEED, Config.PHYSICS),
+        upSpeed, Config.PHYSICS),
       elapsed: 0
     };
     clearActivity(figure);
@@ -493,9 +494,17 @@
       var duration = figure.jump.arc.duration > 0 ? figure.jump.arc.duration : 1;
       figure.alpha = clamp(1 - figure.jump.elapsed / duration, 0, 1);
       if (point.landed) {
-        crowd.figures.splice(i, 1);
+        removeLeaver(crowd, figure, i);
       }
     }
+  }
+
+  function removeLeaver(crowd, figure, index) {
+    if (figure.carry) {
+      crowd.events.push({ type: 'remove', objectId: figure.carry.objectId, figureId: figure.id });
+      crowd.stats.removals++;
+    }
+    crowd.figures.splice(index, 1);
   }
 
   // A leaver walks on; past the end it fades out over DESPAWN_MARGIN and then
@@ -509,11 +518,7 @@
     figure.alpha = Math.min(isFiniteNumber(figure.alpha) ? figure.alpha : 1,
       clamp(1 - past / margin, 0, 1));
     if (past >= margin) {
-      if (figure.carry) {
-        crowd.events.push({ type: 'remove', objectId: figure.carry.objectId, figureId: figure.id });
-        crowd.stats.removals++;
-      }
-      crowd.figures.splice(index, 1);
+      removeLeaver(crowd, figure, index);
     }
   }
 
@@ -979,10 +984,19 @@
     options.sort(function (a, b) {
       return a.distance - b.distance;
     });
-    for (var i = 0; i < options.length && i < 4; i++) {
+    for (var i = 0; i < options.length; i++) {
       var option = options[i];
-      var kind = randomPick(crowd.rng, Config.CROWD.ITEM_USES[getItemClass(option.item)]);
+      var kinds = Config.CROWD.ITEM_USES[getItemClass(option.item)];
+      var kind = randomPick(crowd.rng, kinds);
       var spot = getUseSpot(crowd, option.figure, option.item, kind);
+      for (var j = 0; spot === null && j < kinds.length; j++) {
+        if (kinds[j] !== kind) {
+          spot = getUseSpot(crowd, option.figure, option.item, kinds[j]);
+          if (spot !== null) {
+            kind = kinds[j];
+          }
+        }
+      }
       if (spot === null) {
         continue;
       }
@@ -1026,6 +1040,9 @@
         return;
       }
       var use = figure.use;
+      if (item) {
+        crowd.sinceItem = 0;
+      }
       becomeIdle(crowd, figure);
       if (!item || !use || !isOnItemUse(use.kind) || !canWalk(crowd, true)) {
         return; // Climbs down where it is, and steps aside later (see dodge)
@@ -1068,7 +1085,7 @@
 
   // True if the balance tilt stays below the safe angle all the way: walking
   // from where the figure is to pickX, then carrying the item from pickX to
-  // endX (a plank end), and once both are gone
+  // endX (the takeoff point or plank end), and once both are gone
   function isCarrySafe(crowd, figure, item, objects, pickX, endX) {
     var physics = Config.PHYSICS;
     if (!isFiniteNumber(item.mass)) {
@@ -1100,8 +1117,8 @@
     });
   }
 
-  // Where figure would pick item up and which end it would take it off: the
-  // end nearer the item if that is safe, otherwise the other one
+  // Prefer walking off an end. If neither full walk balances, carry the item
+  // to a safe takeoff point and jump the rest of the way.
   function planCarry(crowd, figure, item, objects) {
     var from = item.x > figure.x ? 1 : -1;
     var pickX = item.x - from * (item.radius + Config.CROWD.CARRY_REACH);
@@ -1109,10 +1126,14 @@
       return null;
     }
     var near = item.x < 0 ? -1 : 1;
-    var ends = [near, -near];
+    var takeoff = Config.CROWD.CARRY_JUMP_X * near;
+    var ends = [getEdgeX(near), getEdgeX(-near), takeoff, -takeoff];
     for (var i = 0; i < ends.length; i++) {
-      if (isCarrySafe(crowd, figure, item, objects, pickX, getEdgeX(ends[i]))) {
-        return { figure: figure, item: item, pickX: pickX, toEnd: ends[i] };
+      if (Math.abs(ends[i]) < pickX * Math.sign(ends[i])) {
+        continue; // That takeoff point is already behind the pickup spot
+      }
+      if (isCarrySafe(crowd, figure, item, objects, pickX, ends[i])) {
+        return { figure: figure, item: item, pickX: pickX, exitX: ends[i] };
       }
     }
     return null;
@@ -1169,7 +1190,7 @@
     startStroll(crowd, choice.figure, choice.pickX, {
       kind: 'fetch',
       objectId: choice.item.id,
-      toEnd: choice.toEnd
+      exitX: choice.exitX
     });
     crowd.sinceCarry = 0;
     crowd.sinceItem = 0;
@@ -1184,12 +1205,15 @@
     var user = item && crowd.figures.some(function (other) {
       return other !== figure && getItemClaim(other) === item.id;
     });
-    if (!item || user || !isCarrySafe(crowd, figure, item, crowd.items, figure.x, getEdgeX(plan.toEnd))) {
+    if (!item || user || !isCarrySafe(crowd, figure, item, crowd.items, figure.x, plan.exitX)) {
       becomeIdle(crowd, figure);
       return;
     }
     figure.carry = { objectId: item.id, mass: item.mass, radius: item.radius };
-    startStroll(crowd, figure, getEdgeX(plan.toEnd), { kind: 'exit', carry: true });
+    var direction = plan.exitX < 0 ? -1 : 1;
+    startStroll(crowd, figure, plan.exitX, {
+      kind: 'exit', carry: true, jump: plan.exitX !== getEdgeX(direction), direction: direction
+    });
     crowd.events.push({ type: 'pickup', objectId: item.id, figureId: figure.id });
     crowd.stats.carries++;
   }
@@ -1226,8 +1250,10 @@
       var arrived = walkTo(figure, figure.targetX, dt, figure.carry ? settings.CARRY_SPEED_FACTOR : 1);
 
       // Leaving with a jump: take off just short of the end
-      if (plan.kind === 'exit' && plan.jump && !figure.hop &&
-          Math.abs(figure.targetX - figure.x) <= settings.JUMP_TAKEOFF_DIST) {
+      var readyToJump = plan.carry ? arrived :
+        !figure.hop && Math.abs(figure.targetX - figure.x) <= settings.JUMP_TAKEOFF_DIST;
+      if (plan.kind === 'exit' && plan.jump && readyToJump) {
+        figure.direction = plan.direction || figure.direction;
         startJump(crowd, figure, thetaRad);
         continue;
       }
@@ -1398,8 +1424,9 @@
     if (crowd.sinceCarry > settings.CARRY_MAX_GAP_SEC) {
       startCarry(crowd, free, true);
     }
-    if (crowd.sinceItem > settings.ITEM_MAX_GAP_SEC) {
-      startUse(crowd, crowd.figures.filter(isFree), true);
+    if (crowd.sinceItem > settings.ITEM_MAX_GAP_SEC &&
+        !startUse(crowd, crowd.figures.filter(isFree), true)) {
+      crowd.sinceItem = settings.ITEM_MAX_GAP_SEC - 0.5; // Retry when people and spots have had time to move
     }
   }
 

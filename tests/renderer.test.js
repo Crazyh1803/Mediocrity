@@ -66,37 +66,6 @@ function assertNear(actual, expected, tolerance = 1e-6) {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not near ${expected}`);
 }
 
-test('residents stand upright on the drawn ground, whatever the tilt', () => {
-  for (const layout of [WIDE, NARROW]) {
-    for (const state of ['idle', 'strolling', 'standing', 'talking', 'posing']) {
-      for (const x of [-1.2, 1.2]) {
-        const [at] = draw([spawn({ x, state })], layout);
-        assert.equal(at.y, layout.groundY);
-        assert.equal(at.rotation, 0);
-        assert.equal(Math.sign(at.x - layout.fulcrumX), Math.sign(x));
-      }
-    }
-  }
-});
-
-test('every ground spot is on screen, at least half a figure apart, on wide and narrow screens', () => {
-  const { MIN_SPACING, GROUND_SPOTS } = Config.CROWD;
-  for (const layout of [WIDE, NARROW]) {
-    const h = Math.max(18, layout.beamLength * 0.04);
-    for (const side of [-1, 1]) {
-      const figures = [];
-      for (let k = 1; k <= GROUND_SPOTS; k++) {
-        figures.push(spawn({ x: side * (1 + k * MIN_SPACING), state: 'idle' }));
-      }
-      const xs = draw(figures, layout).map((at) => at.x).sort((a, b) => a - b);
-      xs.forEach((x) => assert.ok(x > 0 && x < layout.width, `x ${x}`));
-      for (let i = 1; i < xs.length; i++) {
-        assert.ok(xs[i] - xs[i - 1] >= h * 0.5 - 1e-6, `spots ${xs[i - 1]} and ${xs[i]} overlap`);
-      }
-    }
-  }
-});
-
 test('starting residents are drawn apart on a narrow screen', () => {
   const crowd = Crowd.populateSides(Crowd.createCrowd({ rng: () => 0.5 }));
   const drawn = draw(crowd.figures, NARROW);
@@ -126,21 +95,6 @@ test('a hopping figure is drawn above the deck, square to the beam', () => {
   assert.equal(at.rotation, THETA);
 });
 
-test('a stroller steps between deck and ground without a jolt', () => {
-  const edge = Config.CROWD.PLANK_RIGHT_X;
-  const figure = spawn({ x: edge, state: 'strolling' });
-  let previous = draw([figure])[0];
-
-  for (let i = 1; i <= 50; i++) {
-    figure.x = edge + (Config.CROWD.MIN_SPACING * i) / 50;
-    figure.side = 'right';
-    const [at] = draw([figure]);
-    assert.ok(Math.hypot(at.x - previous.x, at.y - previous.y) < 8);
-    previous = at;
-  }
-  assertNear(previous.y, WIDE.groundY);
-});
-
 test('commuters walking off an end stay in line with the beam', () => {
   const [at] = draw([spawn({ x: 1.02, state: 'leaving' })]);
   assert.deepEqual({ x: at.x, y: at.y }, { ...deckPoint(1.02) });
@@ -148,10 +102,10 @@ test('commuters walking off an end stay in line with the beam', () => {
 
 test('a jump runs from the deck, through the air, to the drawn ground', () => {
   for (const layout of [WIDE, NARROW]) {
-    const crowd = Crowd.createCrowd({ rng: () => 0 });
+    const crowd = Crowd.createCrowd({ rng: () => 0, waves: false });
     // Leaving the plank with a jump, just inside the take-off distance
     const figure = Crowd.spawn(crowd, { x: 0.95, direction: 1, state: 'strolling' });
-    Object.assign(figure, { targetX: 1.2, plan: { kind: 'cross', jump: true } });
+    Object.assign(figure, { targetX: 1, plan: { kind: 'exit', jump: true } });
     Crowd.update(crowd, 0.01, THETA);
     assert.equal(figure.state, 'jumping');
     const fromX = figure.jump.arc.fromX;
@@ -162,16 +116,18 @@ test('a jump runs from the deck, through the air, to the drawn ground', () => {
     assertNear(start.y, deckPoint(fromX, layout).y);
 
     const heights = [];
-    let last = start;
-    while (figure.state === 'jumping') {
+    let previousAlpha = figure.alpha;
+    while (crowd.figures.includes(figure)) {
       Crowd.update(crowd, 0.01, THETA);
-      [last] = draw([figure], layout);
-      heights.push(last.y);
+      assert.ok(figure.alpha <= previousAlpha, 'fades throughout the jump');
+      previousAlpha = figure.alpha;
+      const [at] = draw(crowd.figures, layout);
+      if (at) heights.push(at.y);
     }
     assert.ok(Math.min(...heights) < start.y, 'rises above the take-off point');
     assert.ok(Math.max(...heights) <= layout.groundY + 1e-6, 'never below the ground');
-    assert.equal(last.y, layout.groundY);
-    assert.equal(last.rotation, 0);
+    assert.equal(figure.alpha, 0);
+    assert.equal(figure.y, Config.PHYSICS.GROUND_Y);
   }
 });
 
@@ -192,6 +148,27 @@ function shapeOf(figure, elapsed = 0) {
 
 const headOf = (calls) => calls.find((call) => call[0] === 'arc');
 const FIGURE_PX = WIDE.beamLength * 0.04;
+
+test('yoga and dancing change poses, and the butterfly seat has wide knees and close feet', () => {
+  const figure = spawn({ x: 0.5, state: 'posing' });
+  for (const pose of ['yoga', 'dance']) {
+    figure.pose = pose;
+    const poses = new Set([0, 0.5, 1, 2, 4].map((time) => JSON.stringify(shapeOf(figure, time))));
+    assert.ok(poses.size > 2, pose);
+  }
+  figure.pose = 'meditate';
+  const [foot, knee, , otherKnee, otherFoot] = shapeOf(figure).slice(0, 5);
+  assert.ok(Math.abs(knee[1] - otherKnee[1]) > Math.abs(foot[1] - otherFoot[1]) * 4);
+  assert.ok(headOf(shapeOf(figure))[2] > -FIGURE_PX * 0.6);
+});
+
+test('sparring figures draw swords and change guard', () => {
+  const figure = spawn({ x: 0.5, state: 'sparring' });
+  figure.spar = { partnerId: 2, lead: true, ready: true };
+  const poses = [0, 0.5, 1, 1.5].map((time) => shapeOf(figure, time));
+  assert.ok(poses.every((calls) => calls.filter(([kind]) => kind === 'stroke').length === 4));
+  assert.ok(new Set(poses.map((calls) => JSON.stringify(calls))).size > 1);
+});
 
 test('every configured pose has its own shape, with finite points and no extra draw calls', () => {
   const stand = shapeOf(spawn({ x: 1.2, state: 'idle' }));
@@ -252,13 +229,13 @@ test('a still figure looks to both sides now and then', () => {
   }
 });
 
-test('walkers do not idle, and a stroller on the ground swings its legs', () => {
+test('walkers do not idle, and a stroller on the plank swings its legs', () => {
   for (const state of ['walking', 'strolling', 'jumping', 'sliding']) {
     const figure = spawn({ x: 0.5, state });
     assert.deepEqual(shapeOf(figure, 0), shapeOf(figure, 1.7), state);
   }
 
-  const stroller = spawn({ x: 1.2, state: 'strolling' });
+  const stroller = spawn({ x: 0.6, state: 'strolling' });
   const before = shapeOf(stroller, 0);
   assert.deepEqual(shapeOf(stroller, 1.7), before);
   stroller.x += 0.01;
@@ -304,6 +281,7 @@ test('a carrier holds its item overhead, and items set down lie on the ground', 
   const ctx = new Proxy({}, {
     get: (target, key) => (...args) => {
       if (key === 'translate') translates.push(args);
+      if (key === 'createLinearGradient' || key === 'createRadialGradient') return { addColorStop() {} };
     },
     set: () => true
   });
@@ -323,6 +301,7 @@ test('a carrier holds its item overhead, and items set down lie on the ground', 
   const groundCtx = new Proxy({}, {
     get: (target, key) => (...args) => {
       if (key === 'translate') spots.push(args);
+      if (key === 'createLinearGradient' || key === 'createRadialGradient') return { addColorStop() {} };
     },
     set: () => true
   });
@@ -331,7 +310,7 @@ test('a carrier holds its item overhead, and items set down lie on the ground', 
   assertNear(spots[0][0], Renderer.getGroundPosition(1.1, WIDE, FIGURE_PX).x);
 });
 
-test('ground figures draw first, then the plank, then jumpers', () => {
+test('plank figures draw from high to low, then jumpers draw above them', () => {
   const jumper = spawn({ x: -0.5, state: 'jumping' });
   Object.assign(jumper, {
     y: 0.4,
@@ -339,15 +318,13 @@ test('ground figures draw first, then the plank, then jumpers', () => {
   });
   const high = spawn({ x: -0.8, state: 'on-plank' });
   const low = spawn({ x: 0.8, state: 'on-plank' });
-  const ground = spawn({ x: 1.2, state: 'idle' });
-  const figures = [jumper, low, high, ground];
+  const figures = [jumper, low, high];
   const original = figures.slice();
 
   const drawn = draw(figures);
 
-  assert.equal(drawn[0].y, WIDE.groundY);
-  assertNear(drawn[1].x, deckPoint(-0.8).x);
-  assertNear(drawn[2].x, deckPoint(0.8).x);
-  assert.equal(drawn[3].rotation, THETA / 2);
+  assertNear(drawn[0].x, deckPoint(-0.8).x);
+  assertNear(drawn[1].x, deckPoint(0.8).x);
+  assert.equal(drawn[2].rotation, THETA / 2);
   assert.deepEqual(figures, original, 'the shared figure list keeps its order');
 });

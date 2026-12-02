@@ -413,10 +413,48 @@ test('a resident carries an item off the plank, its weight moving with it, and i
   assert.equal(state.physics.softResetCount, 0);
 });
 
+test('a lone light drop is carried away by jumping before the end', () => {
+  const game = bootGame(21);
+  const { state, app, Config, Physics } = game;
+  const dropped = Physics.dropObject(state.physics, 'light', 0.3);
+  const { item, carrier } = untilPickedUp(game);
+  assert.equal(item, dropped);
+  let sawJump = false;
+  for (let i = 0; i < 1800 && state.physics.objects.includes(dropped); i++) {
+    app.stepOnce();
+    if (carrier.state === 'jumping' && state.physics.objects.includes(dropped)) {
+      sawJump = true;
+      assert.equal(carrier.jump.arc.fromX, Config.CROWD.CARRY_JUMP_X);
+      assert.ok(dropped.offBeam, 'the item stops weighing at takeoff');
+      assert.equal(Physics.computeTorque(state.physics).objectTorque, 0);
+    }
+  }
+  assert.ok(sawJump);
+  assert.ok(!state.physics.objects.includes(dropped));
+  assert.ok(!state.crowd.figures.includes(carrier));
+  assert.equal(state.physics.softResetCount, 0);
+});
+
+test('a lone coffee drop draws a swimmer and a leaner during ordinary play', () => {
+  const { state, app, Config, Physics } = bootGame(21);
+  const mug = Physics.dropObject(state.physics, 'medium', 0.27);
+  let firstUse = null;
+  for (let i = 0; i < Math.round(60 / Config.LOOP.FIXED_DT); i++) {
+    app.stepOnce();
+    if (firstUse === null && state.crowd.figures.some((f) => f.use?.objectId === mug.id)) {
+      firstUse = i * Config.LOOP.FIXED_DT;
+    }
+  }
+  assert.ok(firstUse !== null && firstUse < 15, `first use at ${firstUse}s`);
+  assert.ok(state.crowd.stats.useKinds.swim > 0);
+  assert.ok(state.crowd.stats.useKinds.lean > 0);
+  assert.equal(state.physics.softResetCount, 0);
+});
+
 test('nobody picks up an item that would tip the beam on the way', () => {
   const game = bootGame(12);
   const { state, Physics } = game;
-  // One medium item, nothing to balance it: carrying it to an end tips the beam
+  // One medium item, nothing to balance it: even reaching takeoff tips the beam
   Physics.placeObject(state.physics, 'medium', 0.3);
   const { item } = untilPickedUp(game);
   assert.equal(item, undefined);

@@ -192,7 +192,7 @@
     // on it, swims in the coffee mug, sits on top of the book or reads the
     // sticky note (see ITEM_USES, by WEIGHT_TIERS radius). One user per item.
     // ITEM_MAX_GAP_SEC: a use is started once none has for this long
-    ITEM_MAX_GAP_SEC: 20.0,
+    ITEM_MAX_GAP_SEC: 8.0,
     LEAN_REACH: 0.025, // Gap between a leaner or reader and the item's edge
     LEAN_POSE: 'leaning', // A name from POSE_SHAPES
     // Items by radius in beam units (see WEIGHT_TIERS radiusNorm): small up to
@@ -215,6 +215,8 @@
     CARRY_SAFE_FRACTION: 0.75,
     CARRY_REACH: 0.02, // Gap between carrier and item edge at pick-up
     CARRY_SPEED_FACTOR: 0.8,
+    CARRY_JUMP_X: 0.60, // Take off here if carrying all the way to the end would tip the plank
+    CARRY_JUMP_UP_SPEED: 1.15,
     CARRY_MAX_GAP_SEC: 25.0,
 
     // Leaving: a resident walks off the nearer end, or (JUMP_CHANCE) jumps off

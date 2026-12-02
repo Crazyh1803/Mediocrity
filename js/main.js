@@ -643,7 +643,7 @@
         if (!carrier || !carrier.carry || carrier.carry.objectId !== obj.id) {
           Physics.dropCarriedObject(world, obj.id);
         } else {
-          Physics.moveCarriedObject(world, obj.id, carrier.x, carrier.offBeam);
+          Physics.moveCarriedObject(world, obj.id, carrier.x, carrier.offBeam || carrier.state === 'jumping');
         }
       });
       crowd.figures.forEach(function (figure) {
