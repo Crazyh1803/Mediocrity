@@ -549,17 +549,157 @@
     ctx.restore();
   }
 
+  function drawBackButton(ctx, box, label, focused, hovered, palette, scale) {
+    var active = focused || hovered;
+    var r = Math.min(box.h * 0.46, 14);
+    var ink = Math.max(1.4, 1.9 * scale);
+
+    ctx.save();
+    // Subtle drop shadow
+    roundedRect(ctx, box.x, box.y + (active ? 3 : 2), box.w, box.h, r);
+    ctx.fillStyle = active ? 'rgba(43, 40, 37, 0.22)' : 'rgba(43, 40, 37, 0.14)';
+    ctx.fill();
+
+    // Pill fill
+    roundedRect(ctx, box.x, box.y, box.w, box.h, r);
+    if (active) {
+      ctx.save();
+      ctx.shadowColor = palette.amber;
+      ctx.shadowBlur = focused ? 12 : 8;
+      ctx.fillStyle = palette.creamLight;
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(243, 237, 224, 0.78)';
+      ctx.fill();
+    }
+
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = active ? ink * 1.1 : ink;
+    ctx.stroke();
+
+    if (focused) {
+      roundedRect(ctx, box.x - 2, box.y - 2, box.w + 4, box.h + 4, r + 2);
+      ctx.strokeStyle = palette.amber;
+      ctx.lineWidth = Math.max(1.4, 1.8 * scale);
+      ctx.stroke();
+    }
+
+    // Left arrow
+    var cy = box.y + box.h * 0.5;
+    var arrowX = box.x + Math.max(14, box.h * 0.38);
+    var arrowLen = Math.max(7, box.h * 0.20);
+    var head = Math.max(4, box.h * 0.11);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = Math.max(1.8, 2.2 * scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(arrowX + arrowLen, cy);
+    ctx.lineTo(arrowX, cy);
+    ctx.moveTo(arrowX + head, cy - head);
+    ctx.lineTo(arrowX, cy);
+    ctx.lineTo(arrowX + head, cy + head);
+    ctx.stroke();
+
+    // Label
+    var textX = arrowX + arrowLen + Math.max(7, box.h * 0.18);
+    var maxTextW = Math.max(24, (box.x + box.w - Math.max(10, box.h * 0.24)) - textX);
+    var fontPx = Math.round(clamp(box.h * 0.34, 13, 17));
+    ctx.fillStyle = palette.ink;
+    ctx.font = 'bold ' + fontPx + 'px ' + SERIF_FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label || 'Back', textX, cy + 0.5, maxTextW);
+
+    ctx.restore();
+  }
+
+  function fallbackComputeScreenLayout(layout, screen, buttons, insets) {
+    var safe = insets || { top: 0, right: 0, bottom: 0, left: 0 };
+    var w = layout.width;
+    var h = layout.height;
+    var s = clamp(Math.min(w, h) / 720, 0.72, 1.25);
+    var margin = layout.safeMargin || Math.max(16, Math.round(Math.min(w, h) * 0.032));
+    var list = Array.isArray(buttons) ? buttons : [];
+    var back = null;
+    if (screen && screen !== 'title') {
+      if (screen === 'game') {
+        var muteSize = Math.max(44, Math.round(48 * s));
+        back = {
+          x: Math.round(margin + safe.left + muteSize + Math.max(8, Math.round(10 * s))),
+          y: Math.round(margin + safe.top),
+          w: Math.max(80, Math.round(94 * s)),
+          h: muteSize
+        };
+      } else {
+        back = {
+          x: Math.round(margin + safe.left),
+          y: Math.round(margin + safe.top),
+          w: Math.max(88, Math.round(104 * s)),
+          h: Math.max(44, Math.round(44 * s))
+        };
+      }
+    }
+    var items = [];
+    var optIndices = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].kind === 'back' || list[i].id === 'back') {
+        if (back) {
+          items.push({ index: i, button: list[i], x: back.x, y: back.y, w: back.w, h: back.h });
+        }
+      } else {
+        optIndices.push(i);
+      }
+    }
+    if (optIndices.length > 0) {
+      var cardW = Math.round(Math.min(w - margin * 2 - safe.left - safe.right, 440));
+      var cardX = Math.round((w - cardW) * 0.5);
+      var cardH = 64;
+      var cardGap = 12;
+      var startY = Math.round(h * 0.26);
+      for (var j = 0; j < optIndices.length; j++) {
+        var idx = optIndices[j];
+        items.push({
+          index: idx,
+          button: list[idx],
+          x: cardX,
+          y: startY + j * (cardH + cardGap),
+          w: cardW,
+          h: cardH
+        });
+      }
+    }
+    items.sort(function (a, b) {
+      return a.index - b.index;
+    });
+    return { scale: s, margin: margin, back: back, panel: null, items: items };
+  }
+
+  function computeScreenLayout(layout, screen, buttons, insets) {
+    if (Mediocrity.Renderer && typeof Mediocrity.Renderer.computeScreenLayout === 'function') {
+      return Mediocrity.Renderer.computeScreenLayout(layout, screen, buttons, insets);
+    }
+    return fallbackComputeScreenLayout(layout, screen, buttons, insets);
+  }
+
   // ---------------------------------------------------------------------------
   // HUD Controller
   // ---------------------------------------------------------------------------
   function createController(hudRoot, app) {
     var appState = (app && app.state) ? app.state : { selectedTier: 'medium', muted: false, playtimeSeconds: 0 };
-    var doc = hudRoot ? (hudRoot.ownerDocument || root.document) : null;
+    var doc = hudRoot ? (hudRoot.ownerDocument || root.document) : (typeof document !== 'undefined' ? document : null);
+    var screenRoot = (app && app.screenRoot)
+      ? app.screenRoot
+      : (doc && typeof doc.getElementById === 'function' ? doc.getElementById('screen-root') : null) || hudRoot;
     var metrics = null;
     var metricsLayout = null;
+    var screenMetrics = null;
     var elements = [];
+    var screenElements = [];
     var dockButtons = {};
     var muteButton = null;
+    var lastScreenKey = null;
     var lastTier = appState.selectedTier;
     var captionTimer = 0;
     var goldenWhisperTimer = GOLDEN_WHISPER_SEC;
@@ -590,6 +730,12 @@
       view.hover[tier] = 0;
     });
 
+    function requestRedraw() {
+      if (app && typeof app.renderNow === 'function' && !appState.running) {
+        app.renderNow();
+      }
+    }
+
     function syncButtons() {
       Object.keys(dockButtons).forEach(function (tier) {
         dockButtons[tier].setAttribute('aria-pressed', String(tier === appState.selectedTier));
@@ -597,6 +743,164 @@
       if (muteButton) {
         muteButton.setAttribute('aria-pressed', String(Boolean(appState.muted)));
       }
+    }
+
+    function setGameplayDomVisible(visible) {
+      var show = Boolean(visible);
+      if (hudRoot && hudRoot !== screenRoot) {
+        hudRoot.hidden = !show;
+        if (hudRoot.style) {
+          hudRoot.style.display = show ? '' : 'none';
+        }
+      }
+      elements.forEach(function (el) {
+        el.disabled = !show;
+        el.tabIndex = show ? 0 : -1;
+        if (el.style) {
+          el.style.display = show ? '' : 'none';
+        }
+      });
+    }
+
+    function clearScreenDom() {
+      screenElements.forEach(function (el) {
+        if (el.parentNode) {
+          el.parentNode.removeChild(el);
+        }
+      });
+      screenElements.length = 0;
+    }
+
+    function getScreenButtons() {
+      if (Array.isArray(appState.screenButtons)) {
+        return appState.screenButtons;
+      }
+      if (app && app.screens && typeof app.screens.getButtons === 'function') {
+        return app.screens.getButtons(appState.screen || 'title');
+      }
+      return [];
+    }
+
+    function placeScreenButtons() {
+      if (!metricsLayout) {
+        return;
+      }
+      var screen = appState.screen || 'game';
+      var buttons = getScreenButtons();
+      var insets = readInsets();
+      appState.screenInsets = insets;
+      screenMetrics = computeScreenLayout(metricsLayout, screen, buttons, insets);
+
+      for (var i = 0; i < screenMetrics.items.length; i++) {
+        var item = screenMetrics.items[i];
+        var el = screenElements[item.index];
+        if (el) {
+          place(el, item);
+        }
+      }
+    }
+
+    function syncScreenFocusAttrs() {
+      var focusIdx = typeof appState.menuFocusIndex === 'number' ? appState.menuFocusIndex : -1;
+      for (var i = 0; i < screenElements.length; i++) {
+        screenElements[i].setAttribute('data-focused', String(i === focusIdx));
+      }
+    }
+
+    function rebuildScreenDom(force) {
+      var screen = appState.screen || 'game';
+      var buttons = getScreenButtons();
+      var key = screen + ':' + buttons.map(function (b) { return b.id + '|' + b.label; }).join(',');
+      setGameplayDomVisible(!appState.screen || screen === 'game');
+
+      if (!force && key === lastScreenKey) {
+        placeScreenButtons();
+        syncScreenFocusAttrs();
+        return;
+      }
+      lastScreenKey = key;
+      clearScreenDom();
+
+      if (screenRoot && doc) {
+        buttons.forEach(function (btn, index) {
+          var el = doc.createElement('button');
+          el.type = 'button';
+          el.className = 'hud-button';
+          el.setAttribute('data-screen-button', btn.id || String(index));
+          if (btn.action) {
+            el.setAttribute('data-action', btn.action);
+          }
+          if (btn.target) {
+            el.setAttribute('data-target', btn.target);
+          }
+          var ariaLabel = btn.description ? (btn.label + ' — ' + btn.description) : (btn.label || '');
+          el.setAttribute('aria-label', ariaLabel);
+
+          el.addEventListener('click', function () {
+            if (app && app.screens && typeof app.screens.activateButton === 'function') {
+              app.screens.activateButton(index);
+            }
+          });
+          el.addEventListener('pointerenter', function (e) {
+            if (e && e.pointerType === 'touch') {
+              return;
+            }
+            appState.menuHoverIndex = index;
+            if (appState.screen && appState.screen !== 'game') {
+              appState.menuFocusIndex = index;
+              syncScreenFocusAttrs();
+            }
+            requestRedraw();
+          });
+          el.addEventListener('pointerleave', function () {
+            if (appState.menuHoverIndex === index) {
+              appState.menuHoverIndex = -1;
+              requestRedraw();
+            }
+          });
+          el.addEventListener('focus', function () {
+            if (appState.screen && appState.screen !== 'game') {
+              appState.menuFocusIndex = index;
+              syncScreenFocusAttrs();
+              requestRedraw();
+            }
+          });
+
+          screenRoot.appendChild(el);
+          screenElements.push(el);
+        });
+      }
+
+      placeScreenButtons();
+      syncScreenFocusAttrs();
+    }
+
+    function focusScreenButton(index) {
+      syncScreenFocusAttrs();
+      var el = screenElements[index];
+      if (el && typeof el.focus === 'function') {
+        try {
+          el.focus({ preventScroll: true });
+        } catch (err) {
+          try { el.focus(); } catch (err2) { /* stub DOM */ }
+        }
+      }
+    }
+
+    function hitTestMenu(x, y) {
+      if (!screenMetrics && metricsLayout) {
+        placeScreenButtons();
+      }
+      if (!screenMetrics || !screenMetrics.items) {
+        return null;
+      }
+      for (var i = 0; i < screenMetrics.items.length; i++) {
+        var item = screenMetrics.items[i];
+        if (x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) {
+          return item;
+        }
+      }
+      return null;
     }
 
     function selectTier(tier) {
@@ -703,7 +1007,9 @@
         return;
       }
       metricsLayout = layout;
-      metrics = computeMetrics(layout, readInsets());
+      var insets = readInsets();
+      appState.screenInsets = insets;
+      metrics = computeMetrics(layout, insets);
       if (muteButton) {
         place(muteButton, metrics.mute);
       }
@@ -719,6 +1025,11 @@
           });
         }
       });
+      placeScreenButtons();
+    }
+
+    function onScreenChange() {
+      rebuildScreenDom(false);
     }
 
     function update(dt) {
@@ -793,16 +1104,39 @@
       var current = state || appState;
       var palette = Config.PALETTE;
       var m = metrics;
+      var screen = current.screen || 'game';
+      var buttons = Array.isArray(current.screenButtons) ? current.screenButtons : getScreenButtons();
+      screenMetrics = computeScreenLayout(layout, screen, buttons, current.screenInsets);
 
       ctx.save();
-      drawWhisper(ctx, layout, m, view, palette);
-      drawSpiritLevel(ctx, m, view, palette);
-      drawPlaytime(ctx, m, current.playtimeSeconds, view, palette);
-      drawMuteIcon(ctx, m.mute, Boolean(current.muted), view.muteHover, palette);
-      m.dock.forEach(function (box) {
-        drawDockSlot(ctx, box, view.active[box.tier], view.hover[box.tier], view.time, palette);
-      });
-      drawDockCaption(ctx, layout, m, view, palette);
+      if (!current.screen || screen === 'game') {
+        drawWhisper(ctx, layout, m, view, palette);
+        drawSpiritLevel(ctx, m, view, palette);
+        drawPlaytime(ctx, m, current.playtimeSeconds, view, palette);
+        drawMuteIcon(ctx, m.mute, Boolean(current.muted), view.muteHover, palette);
+        m.dock.forEach(function (box) {
+          drawDockSlot(ctx, box, view.active[box.tier], view.hover[box.tier], view.time, palette);
+        });
+        drawDockCaption(ctx, layout, m, view, palette);
+      }
+
+      if (current.screen && screen !== 'title' && screenMetrics && screenMetrics.back) {
+        var backItem = null;
+        for (var i = 0; i < screenMetrics.items.length; i++) {
+          var candidate = screenMetrics.items[i];
+          if (candidate.button && (candidate.button.kind === 'back' || candidate.button.id === 'back')) {
+            backItem = candidate;
+            break;
+          }
+        }
+        var backIdx = backItem ? backItem.index : -1;
+        var backLabel = (backItem && backItem.button && backItem.button.label)
+          || (Mediocrity.MenuCopy && Mediocrity.MenuCopy.back)
+          || 'Back';
+        var isFocused = screen !== 'game' && backIdx >= 0 && current.menuFocusIndex === backIdx;
+        var isHovered = backIdx >= 0 && current.menuHoverIndex === backIdx;
+        drawBackButton(ctx, screenMetrics.back, backLabel, isFocused, isHovered, palette, screenMetrics.scale);
+      }
       ctx.restore();
     }
 
@@ -813,20 +1147,29 @@
         }
       });
       elements.length = 0;
+      clearScreenDom();
       dockButtons = {};
       muteButton = null;
+      lastScreenKey = null;
     }
 
     buildDom();
     if (app && typeof app.getLayout === 'function') {
       onResize(app.getLayout());
     }
+    rebuildScreenDom(true);
 
     return {
       view: view,
       update: update,
       render: render,
       onResize: onResize,
+      onScreenChange: onScreenChange,
+      focusScreenButton: focusScreenButton,
+      hitTestMenu: hitTestMenu,
+      getScreenLayout: function () {
+        return screenMetrics;
+      },
       setMuted: setMuted,
       isMuted: function () {
         return Boolean(appState.muted);
@@ -869,6 +1212,22 @@
         activeController.onResize(layout);
       }
     },
+    onScreenChange: function () {
+      if (activeController) {
+        activeController.onScreenChange();
+      }
+    },
+    focusScreenButton: function (index) {
+      if (activeController) {
+        activeController.focusScreenButton(index);
+      }
+    },
+    hitTestMenu: function (x, y) {
+      return activeController ? activeController.hitTestMenu(x, y) : null;
+    },
+    getScreenLayout: function () {
+      return activeController ? activeController.getScreenLayout() : null;
+    },
     setMuted: function (muted, source) {
       return activeController ? activeController.setMuted(muted, source) : false;
     },
@@ -888,6 +1247,7 @@
     formatPlaytime: formatPlaytime,
     getUnlockProgress: getUnlockProgress,
     computeBubbleTarget: computeBubbleTarget,
-    computeMetrics: computeMetrics
+    computeMetrics: computeMetrics,
+    computeScreenLayout: computeScreenLayout
   };
 })(typeof window !== 'undefined' ? window : globalThis);

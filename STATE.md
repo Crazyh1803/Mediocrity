@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2's crowd lives on the plank, uses and removes items, and fades when leaving. The first song (Porch Light Glow, 3 stems) plays and fades its stems with the beam tilt. The six earlier automated suites passed, including seeded five-minute game-loop runs; the new `tests/music.test.js` and the re-run after the music change have not been run yet. Desktop and portrait browser checks remain unverified because Edge access was blocked.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. Two stem songs (Porch Light Glow, Dusty Crate Loop) are registered. The opening title menu, screen manager, Back navigation, and mode-gated game loop are in place with placeholder screens for Zen Mode, Arcade, Settings, and Credits. All 151 automated tests pass (`node --test tests/`). Desktop and portrait browser checks remain unverified.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
@@ -11,6 +11,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Deterministic 2D seesaw physics (`js/physics.js`): normalized beam `[-1, 1]`, torque simulation with tuned heavy oiled-wood damping (`zeta ~= 0.89`), 3 Everyday Desk tiers (`1.5`, `3.5`, `6.5`), falling drops, zone detection (`4.5 deg` / `18 deg`), Golden Mean playtime clock, and 2-phase Soft Reset.
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
 - Desktop & touch drop controls (`js/input.js`): horizontal mouse hover ghost preview + alignment guide, Left-Click drop, mouse wheel & `1`/`2`/`3` weight-tier switching, mobile touch-and-drag with lift-to-drop isolated from HUD dock taps, and `240 ms` drop debouncing.
+- Screen manager & opening title menu (`js/main.js`, `js/renderer.js`, `js/hud.js`, `js/input.js`, `index.html`): opens on `title` with Zen Mode, Arcade, Settings, Credits (copy from `notes/menu_copy.md`), mouse/touch/keyboard (arrows + Enter) navigation, Back button on every non-title screen, and game loop running only after `startMode()`.
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
@@ -24,12 +25,13 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
+- Menu sub-screens (`zen`, `arcade`, `settings`, `credits`) are placeholders awaiting theme select, difficulty select, audio settings, and credits links.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
 
 ## Next
-- Run `node --test tests/` (blocked by permissions in run 210) and listen in a browser: stems in sync, fade speed, mix levels against impact sounds.
-- Open `index.html` on desktop and in a narrow portrait window to check poses, coffee swimmers, fading carriers and crowd spacing.
+- Listen in a browser: title/menu navigation, stems in sync, fade speed, mix levels against impact sounds.
+- Open `index.html` on desktop and in a narrow portrait window to check title menu, poses, coffee swimmers, fading carriers and crowd spacing.
 - Check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -40,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #216 Plan 213, step 3: Title screen and back navigation: gemini, done; index.html, js/hud.js, js/input.js +4 more
 - #215 Plan 213, step 2: Add third song to rotation: claude_code, done; js/songs.js
 - #214 Plan 213, step 1: Menu copy draft: ollama, done; notes/menu_copy.md
 - #213 Plan: Add an opening screen menu and the features behind each choi: claude_code, done
@@ -47,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - #211 Follow-up: First song introduction: claude_code, done; decisions.md, js/config.js, js/music.js +2 more
 - #210 First song introduction: claude_code, done; decisions.md, index.html, js/config.js +5 more
 - #208 Follow-up: Crowd Rules: codex, done; js/config.js, js/crowd.js, js/main.js +2 more
-- #207 Follow-up: Crowd Rules: claude_code, failed; js/config.js, js/crowd.js, js/main.js +3 more

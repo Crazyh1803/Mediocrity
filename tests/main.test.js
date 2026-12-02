@@ -59,6 +59,7 @@ function bootGame(seed) {
   }
 
   const { app, Config, Physics, Crowd } = context.Mediocrity;
+  app.startMode('arcade');
   let time = 0;
   function runFrames(count) {
     for (let i = 0; i < count; i++) {

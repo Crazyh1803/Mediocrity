@@ -2346,17 +2346,479 @@
     visualState.mistIntensity = 0.0;
   }
 
+  // ---------------------------------------------------------------------------
+  // Menu Copy (from notes/menu_copy.md) & Screen Layout / Rendering
+  // ---------------------------------------------------------------------------
+  var MENU_COPY = {
+    title_zen: 'Zen Mode',
+    title_arcade: 'Arcade',
+    title_settings: 'Settings',
+    title_credits: 'Credits',
+    desc_zen: 'Calm and very hard to lose.',
+    desc_arcade: 'More commuters, more attention needed.',
+    desc_settings: 'Adjust game settings.',
+    desc_credits: 'Credits and thank yous.',
+    theme_heading: 'Choose a Theme',
+    easy: 'Easy',
+    easy_desc: 'Simple gameplay.',
+    medium: 'Medium',
+    medium_desc: 'Balanced gameplay.',
+    hard: 'Hard',
+    hard_desc: 'Challenging gameplay.',
+    music_volume: 'Music Volume',
+    sfx_volume: 'SFX Volume',
+    tracks: 'Tracks',
+    in_rotation: 'In rotation',
+    back: 'Back',
+    credits_thanks: 'Thanks for playing!',
+    credits_site: 'Visit appsbydan.com',
+    credits_donate: 'Buy me a coffee',
+    credits_helpers: 'Thanks to our helpers, coming soon.'
+  };
+
+  if (!Mediocrity.MenuCopy) {
+    Mediocrity.MenuCopy = MENU_COPY;
+  }
+
+  var MENU_SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif';
+  var MENU_UI_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+  function drawMenuRoundedRect(ctx, x, y, w, h, r) {
+    var radius = Math.min(r, w * 0.5, h * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  function getDefaultTitleButtons() {
+    var c = Mediocrity.MenuCopy || MENU_COPY;
+    return [
+      { id: 'zen', action: 'go', target: 'zen', label: c.title_zen, description: c.desc_zen },
+      { id: 'arcade', action: 'go', target: 'arcade', label: c.title_arcade, description: c.desc_arcade },
+      { id: 'settings', action: 'go', target: 'settings', label: c.title_settings, description: c.desc_settings },
+      { id: 'credits', action: 'go', target: 'credits', label: c.title_credits, description: c.desc_credits }
+    ];
+  }
+
+  function getScreenCopy(screen) {
+    var c = Mediocrity.MenuCopy || MENU_COPY;
+    if (screen === 'zen') {
+      return { title: c.title_zen, description: c.desc_zen, note: c.theme_heading };
+    }
+    if (screen === 'arcade') {
+      return { title: c.title_arcade, description: c.desc_arcade, note: '' };
+    }
+    if (screen === 'settings') {
+      return { title: c.title_settings, description: c.desc_settings, note: '' };
+    }
+    if (screen === 'credits') {
+      return { title: c.title_credits, description: c.desc_credits, note: c.credits_thanks };
+    }
+    return { title: 'Mediocrity', description: '', note: '' };
+  }
+
+  function computeScreenLayout(layout, screen, buttons, insets) {
+    var safe = insets || { top: 0, right: 0, bottom: 0, left: 0 };
+    var w = layout.width;
+    var h = layout.height;
+    var s = clamp(Math.min(w, h) / 720, 0.72, 1.25);
+    var margin = layout.safeMargin || Math.max(16, Math.round(Math.min(w, h) * 0.032));
+    var list = Array.isArray(buttons) ? buttons : (screen === 'title' ? getDefaultTitleButtons() : []);
+
+    var back = null;
+    if (screen && screen !== 'title') {
+      if (screen === 'game') {
+        var muteSize = Math.max(44, Math.round(48 * s));
+        var gap = Math.max(8, Math.round(10 * s));
+        back = {
+          x: Math.round(margin + safe.left + muteSize + gap),
+          y: Math.round(margin + safe.top),
+          w: Math.max(80, Math.round(94 * s)),
+          h: muteSize
+        };
+      } else {
+        back = {
+          x: Math.round(margin + safe.left),
+          y: Math.round(margin + safe.top),
+          w: Math.max(88, Math.round(104 * s)),
+          h: Math.max(44, Math.round(44 * s))
+        };
+      }
+    }
+
+    var optionIndices = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].kind !== 'back' && list[i].id !== 'back') {
+        optionIndices.push(i);
+      }
+    }
+
+    var items = [];
+    var panel = null;
+    var headerY = 0;
+    var ruleY = 0;
+    var footerY = h - safe.bottom - Math.max(14, Math.round(18 * s));
+
+    if (screen === 'title') {
+      var compact = h < 520;
+      var cardW = Math.round(Math.min(w - margin * 2 - safe.left - safe.right, 440));
+      var cardX = Math.round((w - cardW) * 0.5);
+      var headerSpace = compact ? Math.max(66, Math.round(h * 0.19)) : Math.max(110, Math.round(h * 0.24));
+      var bottomSpace = compact ? 28 : 44;
+      var availH = Math.max(160, h - safe.top - safe.bottom - headerSpace - bottomSpace);
+      var count = Math.max(1, optionIndices.length);
+      var cardGap = compact ? 8 : clamp(Math.round(13 * s), 10, 16);
+      var cardH = clamp(Math.floor((availH - cardGap * (count - 1)) / count), 46, 78);
+      var totalH = count * cardH + (count - 1) * cardGap;
+      var startY = Math.round(safe.top + headerSpace + Math.max(0, (availH - totalH) * 0.35));
+
+      headerY = Math.round(safe.top + Math.max(36, (startY - safe.top) * 0.56));
+      ruleY = Math.round(headerY + Math.max(14, Math.round(18 * s)));
+
+      for (var t = 0; t < optionIndices.length; t++) {
+        var idx = optionIndices[t];
+        items.push({
+          index: idx,
+          button: list[idx],
+          x: cardX,
+          y: Math.round(startY + t * (cardH + cardGap)),
+          w: cardW,
+          h: cardH
+        });
+      }
+    } else if (screen !== 'game') {
+      var topClear = (back ? (back.y + back.h) : (margin + safe.top)) + Math.max(14, Math.round(18 * s));
+      var panelW = Math.round(Math.min(w - margin * 2 - safe.left - safe.right, 520));
+      var maxPanelH = Math.max(180, h - topClear - margin - safe.bottom);
+      var panelH = Math.round(Math.min(maxPanelH, Math.max(240, h * 0.56)));
+      var panelX = Math.round((w - panelW) * 0.5);
+      var panelY = Math.round(topClear + Math.max(0, (maxPanelH - panelH) * 0.28));
+      panel = { x: panelX, y: panelY, w: panelW, h: panelH };
+
+      if (optionIndices.length > 0) {
+        var innerPad = Math.max(18, Math.round(24 * s));
+        var optTop = panelY + Math.round(clamp(108 * s, 84, 128));
+        var optAvail = Math.max(80, (panelY + panelH - innerPad) - optTop);
+        var optGap = clamp(Math.round(10 * s), 8, 14);
+        var optCount = optionIndices.length;
+        var optH = clamp(Math.floor((optAvail - optGap * (optCount - 1)) / optCount), 44, 68);
+        var optW = panelW - innerPad * 2;
+        for (var k = 0; k < optionIndices.length; k++) {
+          var oIdx = optionIndices[k];
+          items.push({
+            index: oIdx,
+            button: list[oIdx],
+            x: panelX + innerPad,
+            y: Math.round(optTop + k * (optH + optGap)),
+            w: optW,
+            h: optH
+          });
+        }
+      }
+    }
+
+    for (var b = 0; b < list.length; b++) {
+      if ((list[b].kind === 'back' || list[b].id === 'back') && back) {
+        items.push({
+          index: b,
+          button: list[b],
+          x: back.x,
+          y: back.y,
+          w: back.w,
+          h: back.h
+        });
+      }
+    }
+
+    items.sort(function (a, c) {
+      return a.index - c.index;
+    });
+
+    return {
+      scale: s,
+      margin: margin,
+      back: back,
+      panel: panel,
+      headerY: headerY,
+      ruleY: ruleY,
+      footerY: footerY,
+      items: items
+    };
+  }
+
+  function drawMenuCard(ctx, box, button, focused, hovered, palette, scale) {
+    var active = focused || hovered;
+    var r = Math.min(12, box.h * 0.22);
+    var ink = Math.max(1.5, 2.0 * scale);
+
+    ctx.save();
+
+    // Grounded soft shadow
+    drawMenuRoundedRect(ctx, box.x, box.y + (active ? 4 : 3), box.w, box.h, r);
+    ctx.fillStyle = active ? 'rgba(43, 40, 37, 0.24)' : 'rgba(43, 40, 37, 0.14)';
+    ctx.fill();
+
+    // Card fill with warm amber highlight on active focus/hover
+    drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+    if (active) {
+      ctx.save();
+      ctx.shadowColor = palette.amber;
+      ctx.shadowBlur = focused ? 16 : 10;
+      ctx.fillStyle = palette.creamLight;
+      ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(230, 222, 200, 0.88)';
+      ctx.fill();
+    }
+
+    // Left accent stripe when focused or hovered
+    if (active) {
+      ctx.save();
+      drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+      ctx.clip();
+      ctx.fillStyle = palette.amber;
+      ctx.fillRect(box.x, box.y, Math.max(6, Math.round(7 * scale)), box.h);
+      ctx.restore();
+    }
+
+    // Hand-drawn ink border
+    drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = active ? ink * 1.15 : ink * 0.85;
+    ctx.stroke();
+
+    if (focused) {
+      drawMenuRoundedRect(ctx, box.x - 2.5, box.y - 2.5, box.w + 5, box.h + 5, r + 2);
+      ctx.strokeStyle = palette.amber;
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      ctx.stroke();
+    }
+
+    // Label & description text
+    var padX = Math.max(18, Math.round(22 * scale));
+    var textX = box.x + padX + (active ? Math.round(4 * scale) : 0);
+    var maxTextW = Math.max(60, box.w - padX * 2 - Math.round(18 * scale));
+    var hasDesc = Boolean(button.description);
+    var titlePx = Math.round(clamp(box.h * (hasDesc ? 0.31 : 0.38), 15, 22));
+    var descPx = Math.round(clamp(box.h * 0.20, 11, 14));
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = palette.ink;
+    ctx.font = 'bold ' + titlePx + 'px ' + MENU_SERIF;
+    var titleY = hasDesc ? (box.y + box.h * 0.37) : (box.y + box.h * 0.5);
+    ctx.fillText(button.label || '', textX, titleY, maxTextW);
+
+    if (hasDesc) {
+      ctx.fillStyle = palette.walnutMid || palette.charcoal;
+      ctx.font = 'italic ' + descPx + 'px ' + MENU_SERIF;
+      ctx.fillText(button.description, textX, box.y + box.h * 0.70, maxTextW);
+    }
+
+    // Right chevron cue
+    var arrowX = box.x + box.w - Math.max(16, Math.round(20 * scale));
+    var arrowY = box.y + box.h * 0.5;
+    var arrowS = Math.max(4.5, 5.5 * scale);
+    ctx.strokeStyle = active ? palette.ink : 'rgba(30, 27, 24, 0.45)';
+    ctx.lineWidth = Math.max(1.6, 2 * scale);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(arrowX - arrowS * 0.5, arrowY - arrowS);
+    ctx.lineTo(arrowX + arrowS * 0.5, arrowY);
+    ctx.lineTo(arrowX - arrowS * 0.5, arrowY + arrowS);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawMenuScreen(ctx, layout, state, assets, palette) {
+    var screen = state.screen || 'title';
+    var buttons = Array.isArray(state.screenButtons) ? state.screenButtons : null;
+    var focusIndex = typeof state.menuFocusIndex === 'number' ? state.menuFocusIndex : 0;
+    var hoverIndex = typeof state.menuHoverIndex === 'number' ? state.menuHoverIndex : -1;
+    var elapsed = typeof state.elapsed === 'number' ? state.elapsed : 0;
+
+    // 1. Warm gouache backdrop
+    drawBackdrop(ctx, layout, elapsed, assets, palette);
+
+    // 2. Calm decorative beam silhouette behind the menu (static, no simulation)
+    ctx.save();
+    ctx.globalAlpha = 0.24;
+    drawGroundShadow(ctx, layout, 0, DEFAULT_TIPPING_RAD);
+    drawFulcrum(ctx, layout, assets, palette);
+    drawBalanceBeam(ctx, layout, 0, assets, palette);
+    ctx.restore();
+
+    // Soft oatmeal veil so menu cards and copy stay crisp and calm
+    ctx.save();
+    ctx.fillStyle = 'rgba(230, 222, 200, 0.30)';
+    ctx.fillRect(0, 0, layout.width, layout.height);
+    ctx.restore();
+
+    var metrics = computeScreenLayout(layout, screen, buttons, state.screenInsets);
+    var s = metrics.scale;
+
+    if (screen === 'title') {
+      // Title wordmark
+      var titleSize = Math.round(clamp(Math.min(layout.width * 0.09, layout.height * 0.075), 26, 48));
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold ' + titleSize + 'px ' + MENU_SERIF;
+      ctx.shadowColor = palette.creamLight;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = palette.ink;
+      ctx.fillText('MEDIOCRITY', layout.width * 0.5, metrics.headerY);
+      ctx.fillText('MEDIOCRITY', layout.width * 0.5, metrics.headerY);
+      ctx.restore();
+
+      // Decorative level balance rule with amber center dot
+      var ruleHalf = Math.min(layout.width * 0.22, 110);
+      ctx.save();
+      ctx.strokeStyle = palette.ink;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = Math.max(1.4, 1.8 * s);
+      ctx.beginPath();
+      ctx.moveTo(layout.width * 0.5 - ruleHalf, metrics.ruleY);
+      ctx.lineTo(layout.width * 0.5 + ruleHalf, metrics.ruleY);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = palette.amber;
+      ctx.strokeStyle = palette.ink;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(layout.width * 0.5, metrics.ruleY, Math.max(3.5, 4.5 * s), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Four opening menu buttons
+      for (var i = 0; i < metrics.items.length; i++) {
+        var entry = metrics.items[i];
+        if (entry.button.kind === 'back' || entry.button.id === 'back') {
+          continue;
+        }
+        drawMenuCard(
+          ctx,
+          entry,
+          entry.button,
+          entry.index === focusIndex,
+          entry.index === hoverIndex,
+          palette,
+          s
+        );
+      }
+
+      // Subtle navigation hint
+      var hintPx = Math.round(clamp(12 * s, 10, 14));
+      ctx.save();
+      ctx.font = hintPx + 'px ' + MENU_UI_FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = palette.ink;
+      ctx.globalAlpha = 0.65;
+      ctx.fillText('Arrows & Enter  ·  Click or Tap', layout.width * 0.5, metrics.footerY);
+      ctx.restore();
+    } else if (metrics.panel) {
+      var panel = metrics.panel;
+      var copy = getScreenCopy(screen);
+      var r = Math.min(16, panel.w * 0.04);
+
+      ctx.save();
+      drawMenuRoundedRect(ctx, panel.x, panel.y + 4, panel.w, panel.h, r);
+      ctx.fillStyle = 'rgba(43, 40, 37, 0.16)';
+      ctx.fill();
+
+      drawMenuRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, r);
+      ctx.fillStyle = 'rgba(243, 237, 224, 0.90)';
+      ctx.fill();
+      ctx.strokeStyle = palette.ink;
+      ctx.lineWidth = Math.max(1.6, 2.2 * s);
+      ctx.stroke();
+
+      var cx = panel.x + panel.w * 0.5;
+      var maxW = panel.w - Math.max(36, Math.round(48 * s));
+      var headingPx = Math.round(clamp(28 * s, 20, 34));
+      var descPx = Math.round(clamp(15 * s, 12, 18));
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = palette.ink;
+      ctx.font = 'bold ' + headingPx + 'px ' + MENU_SERIF;
+      ctx.fillText(copy.title, cx, panel.y + Math.round(clamp(44 * s, 34, 52)), maxW);
+
+      if (copy.description) {
+        ctx.fillStyle = palette.walnutMid || palette.charcoal;
+        ctx.font = 'italic ' + descPx + 'px ' + MENU_SERIF;
+        ctx.fillText(copy.description, cx, panel.y + Math.round(clamp(78 * s, 62, 90)), maxW);
+      }
+
+      // Thin divider line
+      var divY = panel.y + Math.round(clamp(102 * s, 82, 114));
+      ctx.strokeStyle = 'rgba(30, 27, 24, 0.20)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(panel.x + 28, divY);
+      ctx.lineTo(panel.x + panel.w - 28, divY);
+      ctx.stroke();
+
+      var hasOptionCards = false;
+      for (var j = 0; j < metrics.items.length; j++) {
+        var opt = metrics.items[j];
+        if (opt.button.kind === 'back' || opt.button.id === 'back') {
+          continue;
+        }
+        hasOptionCards = true;
+        drawMenuCard(
+          ctx,
+          opt,
+          opt.button,
+          opt.index === focusIndex,
+          opt.index === hoverIndex,
+          palette,
+          s
+        );
+      }
+
+      if (!hasOptionCards && copy.note) {
+        ctx.fillStyle = palette.ink;
+        ctx.globalAlpha = 0.72;
+        ctx.font = Math.round(clamp(16 * s, 13, 19)) + 'px ' + MENU_SERIF;
+        ctx.fillText(copy.note, cx, divY + (panel.y + panel.h - divY) * 0.45, maxW);
+      }
+      ctx.restore();
+    }
+
+    drawTopGrainPolish(ctx, layout, assets);
+  }
+
   function render(ctx, layout, state, assets) {
     if (!ctx || !layout) {
       return;
     }
 
     var safeState = state || {};
+    var palette = getPalette(Config);
+
+    if (safeState.screen && safeState.screen !== 'game') {
+      drawMenuScreen(ctx, layout, safeState, assets, palette);
+      return;
+    }
+
     var physics = safeState.physics || null;
     var elapsed = typeof safeState.elapsed === 'number'
       ? safeState.elapsed
       : (physics && typeof physics.elapsed === 'number' ? physics.elapsed : 0);
-    var palette = getPalette(Config);
     var theta = physics && typeof physics.theta === 'number'
       ? physics.theta
       : 0;
@@ -2419,6 +2881,8 @@
     drawCrowd: drawCrowd,
     drawObjects: drawObjects,
     drawGroundObjects: drawGroundObjects,
-    getGroundPosition: getGroundPosition
+    getGroundPosition: getGroundPosition,
+    computeScreenLayout: computeScreenLayout,
+    MENU_COPY: MENU_COPY
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -198,6 +198,79 @@
     var wheelCooldown = 0;
     var wheelIdleTimer = 0;
     var lastTouchTimeMs = -Infinity;
+    var pendingMenuTouch = null;
+
+    function isGameScreen() {
+      return !appState.screen || appState.screen === 'game';
+    }
+
+    function clientToCanvasLocal(clientX, clientY) {
+      var layout = getLayout();
+      var localX = clientX;
+      var localY = clientY;
+      if (canvas && typeof canvas.getBoundingClientRect === 'function') {
+        var rect = canvas.getBoundingClientRect();
+        if (rect && typeof rect.left === 'number') {
+          localX = clientX - rect.left;
+          localY = clientY - rect.top;
+          if (layout && rect.width > 0 && Math.abs(rect.width - layout.width) > 0.5) {
+            localX = localX * (layout.width / rect.width);
+          }
+          if (layout && rect.height > 0 && Math.abs(rect.height - layout.height) > 0.5) {
+            localY = localY * (layout.height / rect.height);
+          }
+        }
+      }
+      return { x: localX, y: localY };
+    }
+
+    function hitTestMenuAtClient(clientX, clientY) {
+      if (typeof clientX !== 'number' || typeof clientY !== 'number' || !isFinite(clientX) || !isFinite(clientY)) {
+        return null;
+      }
+      var pt = clientToCanvasLocal(clientX, clientY);
+      if (Mediocrity.HUD && typeof Mediocrity.HUD.hitTestMenu === 'function') {
+        return Mediocrity.HUD.hitTestMenu(pt.x, pt.y);
+      }
+      if (Mediocrity.Renderer && typeof Mediocrity.Renderer.computeScreenLayout === 'function') {
+        var layout = getLayout();
+        if (!layout) {
+          return null;
+        }
+        var buttons = Array.isArray(appState.screenButtons)
+          ? appState.screenButtons
+          : (app && app.screens ? app.screens.getButtons() : []);
+        var m = Mediocrity.Renderer.computeScreenLayout(layout, appState.screen, buttons, appState.screenInsets);
+        for (var i = 0; i < m.items.length; i++) {
+          var item = m.items[i];
+          if (pt.x >= item.x && pt.x <= item.x + item.w && pt.y >= item.y && pt.y <= item.y + item.h) {
+            return item;
+          }
+        }
+      }
+      return null;
+    }
+
+    function updateMenuHoverFromClient(clientX, clientY) {
+      var hit = hitTestMenuAtClient(clientX, clientY);
+      var nextHover = hit ? hit.index : -1;
+      var changed = appState.menuHoverIndex !== nextHover;
+      appState.menuHoverIndex = nextHover;
+      if (hit && appState.menuFocusIndex !== hit.index) {
+        appState.menuFocusIndex = hit.index;
+        changed = true;
+      }
+      if (changed && app && typeof app.renderNow === 'function' && !appState.running) {
+        app.renderNow();
+      }
+    }
+
+    function activateMenuHit(hit) {
+      if (!hit || !app || !app.screens || typeof app.screens.activateButton !== 'function') {
+        return false;
+      }
+      return app.screens.activateButton(hit.index);
+    }
 
     var inputState = {
       // Aim & ghost preview state (consumed by js/renderer.js)
@@ -361,6 +434,9 @@
     }
 
     function canDropNow() {
+      if (!isGameScreen()) {
+        return false;
+      }
       if (appState.paused) {
         return false;
       }
@@ -487,6 +563,7 @@
     }
 
     function cancelActiveInteractions() {
+      pendingMenuTouch = null;
       if (inputState.isTouchDragging) {
         endTouchDrag(undefined, false);
       } else {
@@ -503,6 +580,28 @@
       }
 
       var pType = e.pointerType || 'mouse';
+      if (!isGameScreen()) {
+        if (pType === 'touch') {
+          lastTouchTimeMs = getNowMs();
+          var touchHit = hitTestMenuAtClient(e.clientX, e.clientY);
+          if (touchHit) {
+            if (e.cancelable && typeof e.preventDefault === 'function') {
+              e.preventDefault();
+            }
+            pendingMenuTouch = { id: e.pointerId, index: touchHit.index };
+          }
+          return;
+        }
+        if (typeof e.button === 'number' && e.button !== 0) {
+          return;
+        }
+        var mouseHit = hitTestMenuAtClient(e.clientX, e.clientY);
+        if (mouseHit) {
+          activateMenuHit(mouseHit);
+        }
+        return;
+      }
+
       if (pType === 'touch') {
         lastTouchTimeMs = getNowMs();
         // Single-finger one-handed control: ignore secondary simultaneous touches
@@ -536,6 +635,13 @@
       }
 
       var pType = e.pointerType || 'mouse';
+      if (!isGameScreen()) {
+        if (pType !== 'touch') {
+          updateMenuHoverFromClient(e.clientX, e.clientY);
+        }
+        return;
+      }
+
       if (pType === 'touch') {
         if (inputState.isTouchDragging && e.pointerId === inputState.activeTouchId) {
           if (e.cancelable && typeof e.preventDefault === 'function') {
@@ -566,6 +672,20 @@
     }
 
     function onWindowPointerUp(e) {
+      if (pendingMenuTouch && e.pointerId === pendingMenuTouch.id) {
+        lastTouchTimeMs = getNowMs();
+        var pressedIndex = pendingMenuTouch.index;
+        pendingMenuTouch = null;
+        if (!isGameScreen()) {
+          var upHit = hitTestMenuAtClient(e.clientX, e.clientY);
+          if (!upHit || upHit.index === pressedIndex) {
+            if (app && app.screens && typeof app.screens.activateButton === 'function') {
+              app.screens.activateButton(pressedIndex);
+            }
+          }
+        }
+        return;
+      }
       if (!inputState.isTouchDragging || e.pointerId !== inputState.activeTouchId) {
         return;
       }
@@ -574,6 +694,10 @@
     }
 
     function onWindowPointerCancel(e) {
+      if (pendingMenuTouch && e.pointerId === pendingMenuTouch.id) {
+        pendingMenuTouch = null;
+        return;
+      }
       if (!inputState.isTouchDragging || e.pointerId !== inputState.activeTouchId) {
         return;
       }
@@ -583,6 +707,15 @@
     function onPointerLeave(e) {
       var pType = (e && e.pointerType) || 'mouse';
       if (pType === 'touch' || inputState.isTouchDragging) {
+        return;
+      }
+      if (!isGameScreen()) {
+        if (appState.menuHoverIndex !== -1) {
+          appState.menuHoverIndex = -1;
+          if (app && typeof app.renderNow === 'function' && !appState.running) {
+            app.renderNow();
+          }
+        }
         return;
       }
       setPreviewVisible(false);
@@ -603,6 +736,10 @@
         setPreviewVisible(false);
         return;
       }
+      if (!isGameScreen()) {
+        updateMenuHoverFromClient(e.clientX, e.clientY);
+        return;
+      }
       inputState.pointerType = 'mouse';
       updateAimFromClientX(e.clientX);
       setPreviewVisible(true, 0.4);
@@ -618,6 +755,13 @@
       if (typeof e.button === 'number' && e.button !== 0) {
         return;
       }
+      if (!isGameScreen()) {
+        var hit = hitTestMenuAtClient(e.clientX, e.clientY);
+        if (hit) {
+          activateMenuHit(hit);
+        }
+        return;
+      }
       inputState.pointerType = 'mouse';
       updateAimFromClientX(e.clientX);
       setPreviewVisible(true, 0.45);
@@ -628,6 +772,15 @@
       if (inputState.isTouchDragging) {
         return;
       }
+      if (!isGameScreen()) {
+        if (appState.menuHoverIndex !== -1) {
+          appState.menuHoverIndex = -1;
+          if (app && typeof app.renderNow === 'function' && !appState.running) {
+            app.renderNow();
+          }
+        }
+        return;
+      }
       setPreviewVisible(false);
     }
 
@@ -636,11 +789,21 @@
         return;
       }
       lastTouchTimeMs = getNowMs();
-      if (inputState.isTouchDragging) {
-        return;
-      }
       var touch = (e.changedTouches && e.changedTouches[0]) || (e.touches && e.touches[0]);
       if (!touch) {
+        return;
+      }
+      if (!isGameScreen()) {
+        var hit = hitTestMenuAtClient(touch.clientX, touch.clientY);
+        if (hit) {
+          if (e.cancelable && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          pendingMenuTouch = { id: touch.identifier, index: hit.index };
+        }
+        return;
+      }
+      if (inputState.isTouchDragging) {
         return;
       }
       if (e.cancelable && typeof e.preventDefault === 'function') {
@@ -665,6 +828,26 @@
     }
 
     function onTouchEnd(e) {
+      if (pendingMenuTouch) {
+        var menuTouch = findTouchById(e.changedTouches, pendingMenuTouch.id);
+        if (menuTouch) {
+          lastTouchTimeMs = getNowMs();
+          var pressedIndex = pendingMenuTouch.index;
+          pendingMenuTouch = null;
+          if (e.cancelable && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          if (!isGameScreen()) {
+            var upHit = hitTestMenuAtClient(menuTouch.clientX, menuTouch.clientY);
+            if (!upHit || upHit.index === pressedIndex) {
+              if (app && app.screens && typeof app.screens.activateButton === 'function') {
+                app.screens.activateButton(pressedIndex);
+              }
+            }
+          }
+          return;
+        }
+      }
       if (!inputState.isTouchDragging) {
         return;
       }
@@ -680,6 +863,9 @@
     }
 
     function onTouchCancel(e) {
+      if (pendingMenuTouch) {
+        pendingMenuTouch = null;
+      }
       if (!inputState.isTouchDragging) {
         return;
       }
@@ -691,9 +877,12 @@
     }
 
     // -------------------------------------------------------------------------
-    // Desktop Mouse Wheel & Number Keys (1, 2, 3) Tier Switching
+    // Desktop Mouse Wheel & Keyboard Controls (Menu Arrows/Enter + Tier Keys)
     // -------------------------------------------------------------------------
     function onWheel(e) {
+      if (!isGameScreen()) {
+        return;
+      }
       if (isHudTarget(e.target, hudRoot, canvas)) {
         return;
       }
@@ -737,6 +926,51 @@
       if (isEditableTarget(e.target)) {
         return;
       }
+
+      if (!isGameScreen()) {
+        var key = e.key;
+        if (key === 'ArrowDown' || key === 'ArrowRight') {
+          if (typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          if (app && app.screens && typeof app.screens.moveFocus === 'function') {
+            app.screens.moveFocus(1);
+          }
+          return;
+        }
+        if (key === 'ArrowUp' || key === 'ArrowLeft') {
+          if (typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          if (app && app.screens && typeof app.screens.moveFocus === 'function') {
+            app.screens.moveFocus(-1);
+          }
+          return;
+        }
+        if (key === 'Enter') {
+          var targetTag = (e.target && e.target.tagName) ? String(e.target.tagName).toUpperCase() : '';
+          if (targetTag === 'A') {
+            return;
+          }
+          if (typeof e.preventDefault === 'function') {
+            e.preventDefault();
+          }
+          if (app && app.screens && typeof app.screens.activateButton === 'function') {
+            app.screens.activateButton(appState.menuFocusIndex);
+          }
+          return;
+        }
+        if (key === 'Escape') {
+          if (app && app.screens && typeof app.screens.canGoBack === 'function' && app.screens.canGoBack()) {
+            if (typeof e.preventDefault === 'function') {
+              e.preventDefault();
+            }
+            app.screens.back();
+          }
+        }
+        return;
+      }
+
       var targetTier = mapKeyToTier(e, cfg);
       if (!targetTier) {
         return;
@@ -861,10 +1095,15 @@
       cancelActiveInteractions();
     }
 
+    function onScreenChange() {
+      cancelActiveInteractions();
+    }
+
     return {
       state: inputState,
       update: update,
       onResize: onResize,
+      onScreenChange: onScreenChange,
       setTier: setTier,
       cycleTier: cycleTier,
       getTier: getTier,
@@ -906,6 +1145,12 @@
     }
   }
 
+  function onScreenChange() {
+    if (activeController) {
+      activeController.onScreenChange();
+    }
+  }
+
   function setTier(tierRef, source) {
     return activeController ? activeController.setTier(tierRef, source) : null;
   }
@@ -943,6 +1188,7 @@
     destroy: destroy,
     update: update,
     onResize: onResize,
+    onScreenChange: onScreenChange,
     setTier: setTier,
     cycleTier: cycleTier,
     getTier: getTier,

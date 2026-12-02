@@ -494,11 +494,56 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Screen Manager Constants & Menu Copy Fallback (notes/menu_copy.md)
+  // ---------------------------------------------------------------------------
+  var SCREENS = {
+    TITLE: 'title',
+    ZEN: 'zen',
+    ARCADE: 'arcade',
+    SETTINGS: 'settings',
+    CREDITS: 'credits',
+    GAME: 'game'
+  };
+
+  var DEFAULT_MENU_COPY = {
+    title_zen: 'Zen Mode',
+    title_arcade: 'Arcade',
+    title_settings: 'Settings',
+    title_credits: 'Credits',
+    desc_zen: 'Calm and very hard to lose.',
+    desc_arcade: 'More commuters, more attention needed.',
+    desc_settings: 'Adjust game settings.',
+    desc_credits: 'Credits and thank yous.',
+    theme_heading: 'Choose a Theme',
+    easy: 'Easy',
+    easy_desc: 'Simple gameplay.',
+    medium: 'Medium',
+    medium_desc: 'Balanced gameplay.',
+    hard: 'Hard',
+    hard_desc: 'Challenging gameplay.',
+    music_volume: 'Music Volume',
+    sfx_volume: 'SFX Volume',
+    tracks: 'Tracks',
+    in_rotation: 'In rotation',
+    back: 'Back',
+    credits_thanks: 'Thanks for playing!',
+    credits_site: 'Visit appsbydan.com',
+    credits_donate: 'Buy me a coffee',
+    credits_helpers: 'Thanks to our helpers, coming soon.'
+  };
+
+  if (!Mediocrity.MenuCopy) {
+    Mediocrity.MenuCopy = DEFAULT_MENU_COPY;
+  }
+
+  // ---------------------------------------------------------------------------
   // Fixed-Timestep Engine & Application Lifecycle
   // ---------------------------------------------------------------------------
   function createApp() {
+    var appEl = typeof document.getElementById === 'function' ? document.getElementById('app') : null;
     var canvas = document.getElementById('game-canvas');
     var hudRoot = document.getElementById('hud-root');
+    var screenRoot = typeof document.getElementById === 'function' ? document.getElementById('screen-root') : null;
     if (!canvas) {
       throw new Error('Missing #game-canvas element in index.html');
     }
@@ -511,6 +556,14 @@
       ticks: 0,
       running: false,
       paused: false,
+      screen: SCREENS.TITLE,
+      screenHistory: [],
+      screenButtons: [],
+      menuFocusIndex: 0,
+      menuHoverIndex: -1,
+      screenInsets: null,
+      mode: null,
+      modeOptions: null,
       selectedTier: 'medium',
       muted: Boolean(Config.AUDIO && Config.AUDIO.MUTED),
       playtimeSeconds: 0,
@@ -522,9 +575,257 @@
 
     var layout = computeLayout(window.innerWidth, window.innerHeight, window.devicePixelRatio);
     var resizeListeners = [];
+    var screenChangeListeners = [];
+    var historyStack = [];
+    var booted = false;
     var rafId = null;
     var lastTimestamp = 0;
     var accumulator = 0;
+
+    function getMenuCopy() {
+      return Mediocrity.MenuCopy || DEFAULT_MENU_COPY;
+    }
+
+    function createBackButton() {
+      return { id: 'back', action: 'back', label: getMenuCopy().back, kind: 'back' };
+    }
+
+    var screenDefs = {
+      title: {
+        id: SCREENS.TITLE,
+        getButtons: function () {
+          var c = getMenuCopy();
+          return [
+            { id: 'zen', action: 'go', target: SCREENS.ZEN, label: c.title_zen, description: c.desc_zen },
+            { id: 'arcade', action: 'go', target: SCREENS.ARCADE, label: c.title_arcade, description: c.desc_arcade },
+            { id: 'settings', action: 'go', target: SCREENS.SETTINGS, label: c.title_settings, description: c.desc_settings },
+            { id: 'credits', action: 'go', target: SCREENS.CREDITS, label: c.title_credits, description: c.desc_credits }
+          ];
+        }
+      },
+      zen: {
+        id: SCREENS.ZEN,
+        getButtons: function () {
+          return [createBackButton()];
+        }
+      },
+      arcade: {
+        id: SCREENS.ARCADE,
+        getButtons: function () {
+          return [createBackButton()];
+        }
+      },
+      settings: {
+        id: SCREENS.SETTINGS,
+        getButtons: function () {
+          return [createBackButton()];
+        }
+      },
+      credits: {
+        id: SCREENS.CREDITS,
+        getButtons: function () {
+          return [createBackButton()];
+        }
+      },
+      game: {
+        id: SCREENS.GAME,
+        getButtons: function () {
+          return [createBackButton()];
+        }
+      }
+    };
+
+    function getButtonsForScreen(screenId) {
+      var id = screenId || state.screen;
+      var def = screenDefs[id];
+      var list = (def && typeof def.getButtons === 'function') ? def.getButtons(state, app) : [];
+      var buttons = Array.isArray(list) ? list.slice() : [];
+      if (id !== SCREENS.TITLE) {
+        var hasBack = buttons.some(function (b) {
+          return b && (b.kind === 'back' || b.id === 'back' || b.action === 'back');
+        });
+        if (!hasBack) {
+          buttons.push(createBackButton());
+        }
+      }
+      return buttons;
+    }
+
+    function syncScreenState(nextFocusIndex) {
+      state.screenHistory = historyStack.map(function (entry) {
+        return entry.screen;
+      });
+      state.screenButtons = getButtonsForScreen(state.screen);
+      state.menuHoverIndex = -1;
+
+      var count = state.screenButtons.length;
+      if (count > 0) {
+        var idx = typeof nextFocusIndex === 'number' ? nextFocusIndex : 0;
+        if (idx < 0) {
+          idx = 0;
+        } else if (idx >= count) {
+          idx = count - 1;
+        }
+        state.menuFocusIndex = idx;
+      } else {
+        state.menuFocusIndex = -1;
+      }
+
+      if (appEl && typeof appEl.setAttribute === 'function') {
+        appEl.setAttribute('data-screen', state.screen);
+      }
+      if (canvas && canvas.style) {
+        canvas.style.cursor = state.screen === SCREENS.GAME ? '' : 'default';
+      }
+      if (Mediocrity.Input && typeof Mediocrity.Input.onScreenChange === 'function') {
+        Mediocrity.Input.onScreenChange(state.screen);
+      }
+      if (Mediocrity.HUD && typeof Mediocrity.HUD.onScreenChange === 'function') {
+        Mediocrity.HUD.onScreenChange(state.screen, state.screenButtons, state.menuFocusIndex);
+      }
+    }
+
+    function notifyScreenChange(nextScreen, prevScreen) {
+      for (var i = 0; i < screenChangeListeners.length; i++) {
+        try {
+          screenChangeListeners[i](nextScreen, prevScreen, state);
+        } catch (err) {
+          // Keep screen listeners non-fatal
+        }
+      }
+    }
+
+    var screens = {
+      SCREENS: SCREENS,
+      getCurrent: function () {
+        return state.screen;
+      },
+      getHistory: function () {
+        return historyStack.map(function (entry) {
+          return entry.screen;
+        });
+      },
+      canGoBack: function () {
+        return state.screen !== SCREENS.TITLE;
+      },
+      getButtons: function (screenId) {
+        return getButtonsForScreen(screenId || state.screen);
+      },
+      registerScreen: function (id, descriptor) {
+        if (!id || typeof id !== 'string') {
+          return;
+        }
+        screenDefs[id] = descriptor || { id: id };
+        if (state.screen === id) {
+          syncScreenState(state.menuFocusIndex);
+          if (!state.running) {
+            render(0);
+          }
+        }
+      },
+      onChange: function (fn) {
+        if (typeof fn === 'function') {
+          screenChangeListeners.push(fn);
+        }
+      },
+      go: function (screenId) {
+        if (!screenId || !screenDefs[screenId]) {
+          return false;
+        }
+        if (screenId === state.screen) {
+          return false;
+        }
+        var prev = state.screen;
+        if (prev === SCREENS.GAME) {
+          stop();
+        }
+        if (screenId === SCREENS.TITLE) {
+          historyStack.length = 0;
+        } else {
+          historyStack.push({ screen: prev, focusIndex: state.menuFocusIndex });
+        }
+        state.screen = screenId;
+        syncScreenState(0);
+        notifyScreenChange(screenId, prev);
+        if (!state.running) {
+          render(0);
+        }
+        return true;
+      },
+      back: function () {
+        if (state.screen === SCREENS.TITLE) {
+          return false;
+        }
+        var prev = state.screen;
+        if (prev === SCREENS.GAME) {
+          stop();
+        }
+        var target = historyStack.length > 0
+          ? historyStack.pop()
+          : { screen: SCREENS.TITLE, focusIndex: 0 };
+        state.screen = target.screen;
+        syncScreenState(target.focusIndex);
+        notifyScreenChange(state.screen, prev);
+        if (!state.running) {
+          render(0);
+        }
+        return true;
+      },
+      setFocusIndex: function (index) {
+        var count = state.screenButtons.length;
+        if (count <= 0) {
+          state.menuFocusIndex = -1;
+          return -1;
+        }
+        var next = ((index % count) + count) % count;
+        state.menuFocusIndex = next;
+        if (Mediocrity.HUD && typeof Mediocrity.HUD.focusScreenButton === 'function') {
+          Mediocrity.HUD.focusScreenButton(next);
+        }
+        if (!state.running) {
+          render(0);
+        }
+        return next;
+      },
+      moveFocus: function (delta) {
+        var count = state.screenButtons.length;
+        if (count <= 0) {
+          return -1;
+        }
+        var current = state.menuFocusIndex >= 0 ? state.menuFocusIndex : 0;
+        var step = delta < 0 ? -1 : 1;
+        return screens.setFocusIndex(current + step);
+      },
+      activateButton: function (index) {
+        var buttons = state.screenButtons;
+        if (!buttons || buttons.length === 0) {
+          return false;
+        }
+        var idx = typeof index === 'number' ? index : state.menuFocusIndex;
+        var btn = buttons[idx];
+        if (!btn) {
+          return false;
+        }
+        state.menuFocusIndex = idx;
+        if (typeof btn.onSelect === 'function') {
+          btn.onSelect(app, btn);
+          return true;
+        }
+        if (btn.action === 'back') {
+          return screens.back();
+        }
+        if (btn.action === 'go' && btn.target) {
+          return screens.go(btn.target, btn.options);
+        }
+        if (btn.action === 'startMode') {
+          return startMode(btn.mode || btn.target, btn.options);
+        }
+        return false;
+      },
+      startMode: function (mode, options) {
+        return startMode(mode, options);
+      }
+    };
 
     function resize() {
       var rect = canvas.parentElement
@@ -559,6 +860,10 @@
       }
       if (Mediocrity.Input && typeof Mediocrity.Input.onResize === 'function') {
         Mediocrity.Input.onResize(layout);
+      }
+
+      if (booted && !state.running) {
+        render(0);
       }
     }
 
@@ -746,7 +1051,8 @@
     }
 
     function frame(timestamp) {
-      if (!state.running) {
+      if (!state.running || state.screen !== SCREENS.GAME) {
+        stop();
         return;
       }
 
@@ -786,13 +1092,29 @@
     }
 
     function start() {
-      if (state.running) {
-        return;
+      if (state.running || state.screen !== SCREENS.GAME) {
+        return false;
       }
       state.running = true;
       lastTimestamp = 0;
       accumulator = 0;
       rafId = window.requestAnimationFrame(frame);
+      return true;
+    }
+
+    function startMode(mode, options) {
+      var hadSession = state.ticks > 0 || state.mode !== null;
+      state.mode = mode || 'zen';
+      state.modeOptions = options || null;
+      if (hadSession) {
+        restart();
+      }
+      if (state.screen !== SCREENS.GAME) {
+        screens.go(SCREENS.GAME);
+      } else {
+        syncScreenState(0);
+      }
+      return start();
     }
 
     function stop() {
@@ -816,9 +1138,11 @@
       canvas: canvas,
       ctx: ctx,
       hudRoot: hudRoot,
+      screenRoot: screenRoot,
       config: Config,
       assets: assets,
       state: state,
+      screens: screens,
       getLayout: function () {
         return layout;
       },
@@ -829,6 +1153,7 @@
       },
       resize: resize,
       start: start,
+      startMode: startMode,
       stop: stop,
       restart: restart,
       stepOnce: function (dt) {
@@ -839,8 +1164,10 @@
       }
     };
 
+    syncScreenState(0);
     resize();
     initOptionalModules();
+    syncScreenState(0);
 
     window.addEventListener('resize', resize);
     window.addEventListener('orientationchange', resize);
@@ -848,12 +1175,14 @@
 
     // Re-render promptly when asynchronous local images finish loading
     assets.onAssetChange(function () {
-      if (!state.running) {
+      if (booted && !state.running) {
         render(0);
       }
     });
 
-    start();
+    // Render opening title screen; the game loop starts only when a mode starts
+    booted = true;
+    render(0);
     return app;
   }
 
@@ -861,6 +1190,7 @@
     compute: computeLayout
   };
 
+  Mediocrity.Screens = SCREENS;
   Mediocrity.createApp = createApp;
 
   function boot() {
