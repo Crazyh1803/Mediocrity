@@ -332,7 +332,8 @@ test('keyboard arrows and Enter navigate title menu to each placeholder screen a
   assert.equal(ev.defaultPrevented, true, 'Enter prevents duplicate native button click');
   assert.equal(ui.screens.getCurrent(), 'zen');
 
-  // Press Enter on Back -> returns to title at remembered index 0
+  // Zen lists the theme first, then Back: ArrowDown, Enter -> returns to title at remembered index 0
+  ui.dispatchWindow('keydown', { key: 'ArrowDown' });
   ui.dispatchWindow('keydown', { key: 'Enter' });
   assert.equal(ui.screens.getCurrent(), 'title');
   assert.equal(ui.state.menuFocusIndex, 0);

@@ -389,8 +389,20 @@
     MUSIC_CUT_SECONDS: 0.1 // time constant when a stem drops out past its cut line
   };
 
+  // Zen Mode tweaks (Arcade ignores these). Edit freely.
+  var ZEN = {
+    THEMES: [{ id: 'everyday_desk', label: 'Everyday Desk' }], // Theme screen entries
+    NO_FAIL: true, // The beam never tips into a soft reset
+    MAX_TILT_FRACTION: 0.9, // Beam is held below this fraction of the tipping angle
+    WAVE_INTERVAL_SCALE: 2.5, // Commute waves come this many times less often
+    WAVE_SIZE_MAX: 2, // Fewer commuters per wave (min is 1)
+    MAX_FIGURES: 8, // Waves wait while the plank holds this many
+    SPEED_SCALE: 0.6 // Residents walk this fraction of normal pace
+  };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
+    ZEN: ZEN,
     AUDIO: AUDIO,
     DEG_TO_RAD: DEG_TO_RAD,
     RAD_TO_DEG: RAD_TO_DEG,

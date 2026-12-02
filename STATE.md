@@ -42,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #217 Plan 213, step 4: Zen Mode with theme select: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
 - #216 Plan 213, step 3: Title screen and back navigation: gemini, done; index.html, js/hud.js, js/input.js +4 more
 - #215 Plan 213, step 2: Add third song to rotation: claude_code, done; js/songs.js
 - #214 Plan 213, step 1: Menu copy draft: ollama, done; notes/menu_copy.md
@@ -49,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #212 Follow-up: First song introduction: claude_code, done; decisions.md, js/songs.js, tests/music.test.js
 - #211 Follow-up: First song introduction: claude_code, done; decisions.md, js/config.js, js/music.js +2 more
 - #210 First song introduction: claude_code, done; decisions.md, index.html, js/config.js +5 more
-- #208 Follow-up: Crowd Rules: codex, done; js/config.js, js/crowd.js, js/main.js +2 more

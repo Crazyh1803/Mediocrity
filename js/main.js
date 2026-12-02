@@ -605,8 +605,21 @@
       },
       zen: {
         id: SCREENS.ZEN,
+        // Theme select: one button per theme, each starts Zen Mode
         getButtons: function () {
-          return [createBackButton()];
+          var themes = (Config.ZEN && Config.ZEN.THEMES) || [];
+          var buttons = themes.map(function (theme) {
+            return {
+              id: 'theme-' + theme.id,
+              action: 'startMode',
+              mode: 'zen',
+              options: { theme: theme.id },
+              label: theme.label,
+              description: theme.description || ''
+            };
+          });
+          buttons.push(createBackButton());
+          return buttons;
         }
       },
       arcade: {
@@ -898,7 +911,15 @@
       if (!Mediocrity.Crowd || !state.physics) {
         return;
       }
-      state.crowd = Mediocrity.Crowd.createCrowd();
+      var zen = state.mode === 'zen' && Config.ZEN;
+      state.crowd = Mediocrity.Crowd.createCrowd(zen ? {
+        tuning: {
+          waveIntervalScale: zen.WAVE_INTERVAL_SCALE,
+          waveSizeMax: zen.WAVE_SIZE_MAX,
+          maxFigures: zen.MAX_FIGURES,
+          speedScale: zen.SPEED_SCALE
+        }
+      } : undefined);
       Mediocrity.Crowd.populateSides(state.crowd);
       state.physics.crowd = state.crowd.figures;
     }
@@ -1106,7 +1127,12 @@
       var hadSession = state.ticks > 0 || state.mode !== null;
       state.mode = mode || 'zen';
       state.modeOptions = options || null;
-      if (hadSession) {
+      var zen = state.mode === 'zen' && Config.ZEN;
+      if (state.physics) {
+        state.physics.noFail = Boolean(zen && zen.NO_FAIL);
+        state.physics.noFailFraction = zen ? zen.MAX_TILT_FRACTION : 0.9;
+      }
+      if (hadSession || zen) {
         restart();
       }
       if (state.screen !== SCREENS.GAME) {

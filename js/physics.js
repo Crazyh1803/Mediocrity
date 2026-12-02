@@ -1002,7 +1002,16 @@
       }
 
       // 3. Check Tipping Point (|theta| > 18 deg) -> Soft Reset
-      if (Math.abs(world.theta) > p.TIPPING_POINT_RAD + EPSILON) {
+      if (world.noFail) {
+        // Zen: hold the beam short of the tipping point instead of failing
+        var cap = p.TIPPING_POINT_RAD * (world.noFailFraction || 0.9);
+        if (Math.abs(world.theta) > cap) {
+          world.theta = world.theta > 0 ? cap : -cap;
+          if (world.omega * world.theta > 0) {
+            world.omega = 0;
+          }
+        }
+      } else if (Math.abs(world.theta) > p.TIPPING_POINT_RAD + EPSILON) {
         triggerSoftReset(world, world.theta >= 0 ? 1 : -1);
       }
     }

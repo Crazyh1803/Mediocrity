@@ -257,9 +257,11 @@
     var rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
     return {
       rng: rng,
+      // Optional calmer-crowd tuning (Zen); null leaves Config.CROWD as is
+      tuning: opts.tuning || null,
       nextId: 1,
       figures: [], // Mutated in place, so the array can be shared
-      timeToNextWave: opts.waves === false ? Infinity : nextWaveInterval(rng),
+      timeToNextWave: opts.waves === false ? Infinity : nextWaveInterval(rng) * ((opts.tuning && opts.tuning.waveIntervalScale) || 1),
       pending: [], // Wave members not yet on the beam: { delay, pass }
       groups: [], // Talk groups
       nextGroupId: 1,
@@ -297,7 +299,7 @@
       id: crowd.nextId++,
       x: x,
       direction: direction,
-      speed: isFiniteNumber(opts.speed) ? opts.speed : settings.CASUAL_WALK_SPEED,
+      speed: isFiniteNumber(opts.speed) ? opts.speed : settings.CASUAL_WALK_SPEED * (crowd.tuning && crowd.tuning.speedScale || 1),
       speedJitter: 1 + (crowd.rng() * 2 - 1) * settings.SPEED_JITTER,
       mass: settings.SILHOUETTE_MASS,
       state: opts.state || STATES.WALKING,
@@ -1437,8 +1439,11 @@
   // Queue one wave, each member a little behind the last
   function queueWave(crowd, room) {
     var settings = Config.CROWD;
-    var sizes = settings.WAVE_SIZE_MAX - settings.WAVE_SIZE_MIN + 1;
-    var size = Math.min(room, settings.WAVE_SIZE_MIN + Math.floor(crowd.rng() * sizes));
+    var tune = crowd.tuning;
+    var sizeMax = tune && tune.waveSizeMax ? tune.waveSizeMax : settings.WAVE_SIZE_MAX;
+    var sizeMin = Math.min(settings.WAVE_SIZE_MIN, sizeMax);
+    var sizes = sizeMax - sizeMin + 1;
+    var size = Math.min(room, sizeMin + Math.floor(crowd.rng() * sizes));
     var delay = 0;
     for (var i = 0; i < size; i++) {
       crowd.pending.push({ delay: delay, pass: crowd.rng() < settings.PASS_THROUGH_CHANCE });
@@ -1475,13 +1480,16 @@
     // At most one new wave per step, so a long dt cannot pile waves up
     crowd.timeToNextWave -= dt;
     if (crowd.timeToNextWave <= 0) {
-      var room = settings.MAX_FIGURES - crowd.figures.length - pending.length;
+      var tune = crowd.tuning;
+      var maxFigures = tune && tune.maxFigures ? tune.maxFigures : settings.MAX_FIGURES;
+      var intervalScale = tune && tune.waveIntervalScale ? tune.waveIntervalScale : 1;
+      var room = maxFigures - crowd.figures.length - pending.length;
       if (room > 0) {
         queueWave(crowd, room);
       }
-      crowd.timeToNextWave = crowd.figures.length + pending.length < settings.MIN_FIGURES
+      crowd.timeToNextWave = (crowd.figures.length + pending.length < settings.MIN_FIGURES
         ? settings.WAVE_INTERVAL_MIN_SEC
-        : nextWaveInterval(crowd.rng);
+        : nextWaveInterval(crowd.rng)) * intervalScale;
     }
 
     for (i = 0; i < pending.length; i++) {
