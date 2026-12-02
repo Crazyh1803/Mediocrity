@@ -12,6 +12,8 @@
 
   var LEVEL = typeof AUDIO.MUSIC_LEVEL === 'number' ? AUDIO.MUSIC_LEVEL : 0.5;
   var FADE_SECONDS = typeof AUDIO.MUSIC_FADE_SECONDS === 'number' ? AUDIO.MUSIC_FADE_SECONDS : 0.8;
+  var CUT_SECONDS = typeof AUDIO.MUSIC_CUT_SECONDS === 'number' ? AUDIO.MUSIC_CUT_SECONDS : 0.1;
+  var CUT_GAIN = 0.001; // targets at or below this are drop-outs and use CUT_SECONDS
   var RESYNC_SECONDS = 0.06; // stems further apart than this snap back to the first stem
   var RESYNC_INTERVAL = 1;
   var VOLUME_STEP = 0.004; // skip volume writes smaller than this
@@ -153,9 +155,15 @@
       return;
     }
     var blend = FADE_SECONDS > 0 ? 1 - Math.exp(-dt / FADE_SECONDS) : 1;
+    var cutBlend = CUT_SECONDS > 0 ? 1 - Math.exp(-dt / CUT_SECONDS) : 1;
     stems.forEach(function (stem) {
       stem.target = stemGain(stem.spec, thetaRad);
-      stem.gain += (stem.target - stem.gain) * blend;
+      // Drop-outs are quick; everything else (including coming back) eases
+      var rate = stem.target <= CUT_GAIN ? cutBlend : blend;
+      stem.gain += (stem.target - stem.gain) * rate;
+      if (stem.target <= CUT_GAIN && stem.gain < CUT_GAIN) {
+        stem.gain = 0;
+      }
       if (stem.el) {
         var volume = muted ? 0 : Math.max(0, Math.min(1, stem.gain * LEVEL));
         if (Math.abs(stem.el.volume - volume) > VOLUME_STEP || (volume === 0 && stem.el.volume !== 0)) {

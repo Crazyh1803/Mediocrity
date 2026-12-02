@@ -88,35 +88,59 @@ test('curves interpolate linearly and clamp at both ends', () => {
   assert.equal(game.Music.curveGain(undefined, 10), 1);
 });
 
-test('every stem of every song is at full gain inside the Golden Mean', () => {
+test('a step in a curve cuts the gain the moment its angle is passed', () => {
   const { game } = boot();
-  const limit = game.Config.PHYSICS.GOLDEN_MEAN_DEG;
+  const curve = [[2, 1], [4, 0.6], [4, 0]];
+  assert.equal(game.Music.curveGain(curve, 3), 0.8);
+  assert.equal(game.Music.curveGain(curve, 4), 0.6);
+  assert.equal(game.Music.curveGain(curve, 4.0001), 0);
+});
+
+test('every stem of every song is at full gain at level', () => {
+  const { game } = boot();
   for (const song of game.Songs.list) {
     for (const stem of song.stems) {
-      for (const deg of [0, limit / 2, limit]) {
-        // Tolerance: degrees -> radians -> degrees may land a hair past the edge
-        assert.ok(game.Music.stemGain(stem, deg * DEG) > 0.999, song.id + '/' + stem.id + ' +' + deg);
-        assert.ok(game.Music.stemGain(stem, -deg * DEG) > 0.999, song.id + '/' + stem.id + ' -' + deg);
-      }
+      assert.equal(game.Music.stemGain(stem, 0), 1, song.id + '/' + stem.id);
     }
   }
 });
 
-test('Porch Light Glow drops the drums to the left and the melody to the right', () => {
+test('Porch Light Glow: drums thin then cut at the Golden Mean edge on the left, bass on the right', () => {
+  const { game } = boot();
+  const edge = game.Config.PHYSICS.GOLDEN_MEAN_DEG;
+  const [other, bass, drums] = ['other', 'bass', 'drums'].map((id) =>
+    game.Songs.byId('porch-light-glow').stems.find((s) => s.id === id));
+  const gain = (stem, deg) => game.Music.stemGain(stem, deg * DEG);
+
+  // Slight fade inside the zone, nothing past the line
+  assert.ok(gain(drums, -(edge - 0.3)) < 0.8 && gain(drums, -(edge - 0.3)) > 0.5);
+  assert.equal(gain(drums, -(edge + 0.1)), 0);
+  assert.equal(gain(bass, edge + 0.1), 0);
+  assert.ok(gain(bass, edge - 0.3) < 0.8 && gain(bass, edge - 0.3) > 0.5);
+  // The other side keeps them, and the melody stays everywhere
+  assert.equal(gain(drums, 20), 1);
+  assert.equal(gain(bass, -20), 1);
+  assert.equal(gain(other, 20), 1);
+  assert.equal(gain(other, -20), 1);
+});
+
+test('Porch Light Glow drops the drums to the left and the bass to the right', () => {
   const { game, elements, gesture } = boot();
   gesture();
   const level = game.Config.AUDIO.MUSIC_LEVEL;
 
-  settle(game.Music, -15 * DEG, 6);
+  // A drop-out is fast: a second past the line is silent
+  settle(game.Music, -6 * DEG, 1);
   let mix = game.Music.getMix();
-  assert.ok(mix.drums < 0.02, 'drums out: ' + mix.drums);
+  assert.equal(mix.drums, 0, 'drums out: ' + mix.drums);
   assert.ok(mix.other > 0.98, 'melody stays: ' + mix.other);
-  assert.ok(mix.bass > 0.3 && mix.bass < 0.8, 'bass thins: ' + mix.bass);
+  assert.ok(mix.bass > 0.98, 'bass stays: ' + mix.bass);
 
-  settle(game.Music, 15 * DEG, 6);
+  settle(game.Music, 6 * DEG, 6);
   mix = game.Music.getMix();
-  assert.ok(mix.other < 0.02, 'melody out: ' + mix.other);
+  assert.equal(mix.bass, 0, 'bass out: ' + mix.bass);
   assert.ok(mix.drums > 0.98, 'drums stay: ' + mix.drums);
+  assert.ok(mix.other > 0.98, 'melody stays: ' + mix.other);
 
   settle(game.Music, 0, 6);
   mix = game.Music.getMix();
@@ -126,11 +150,13 @@ test('Porch Light Glow drops the drums to the left and the melody to the right',
   assert.ok(elements.every((el) => Math.abs(el.volume - level) < 0.01));
 });
 
-test('stems fade instead of jumping', () => {
+test('a stem coming back eases in instead of jumping', () => {
   const { game } = boot();
-  game.Music.update(1 / 60, 20 * DEG);
+  settle(game.Music, -10 * DEG, 1);
+  assert.equal(game.Music.getMix().drums, 0);
+  game.Music.update(1 / 60, 0);
   const mix = game.Music.getMix();
-  assert.ok(mix.other > 0.9, 'one step barely moves the melody: ' + mix.other);
+  assert.ok(mix.drums > 0 && mix.drums < 0.1, 'one step barely brings the drums back: ' + mix.drums);
 });
 
 test('nothing plays before a user gesture; a gesture starts every stem', () => {
