@@ -3,10 +3,10 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2's crowd lives on the plank, uses and removes items, and fades when leaving. All six automated suites pass, including seeded five-minute game-loop runs. Desktop and portrait browser checks remain unverified because Edge access was blocked.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2's crowd lives on the plank, uses and removes items, and fades when leaving. The first song (Porch Light Glow, 3 stems) plays and fades its stems with the beam tilt. The six earlier automated suites passed, including seeded five-minute game-loop runs; the new `tests/music.test.js` and the re-run after the music change have not been run yet. Desktop and portrait browser checks remain unverified because Edge access was blocked.
 
 ## Works
-- Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `main.js`; no modules, no `fetch()`).
+- Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
 - Warm palette (`#C87A5A`, `#E6DEC8`, `#8E9B82`, `#2B2825`, `#F4C97A`), responsive Portrait/Landscape DPR Canvas (`MAX_DPR = 2`), and graceful texture loading with procedural fallbacks.
 - Deterministic 2D seesaw physics (`js/physics.js`): normalized beam `[-1, 1]`, torque simulation with tuned heavy oiled-wood damping (`zeta ~= 0.89`), 3 Everyday Desk tiers (`1.5`, `3.5`, `6.5`), falling drops, zone detection (`4.5 deg` / `18 deg`), Golden Mean playtime clock, and 2-phase Soft Reset.
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
@@ -20,13 +20,15 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
+- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md). Porch Light Glow drops drums when tilted left, the melody when tilted right, and thins the bass on both sides. Mute pauses it. Not yet heard in a browser.
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
-- Playtime is not saved between sessions; Vibe Pack drawer and audio beyond impact sounds are later milestones (tapping the clock currently drops an item).
+- Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
 
 ## Next
+- Run `node --test tests/` (blocked by permissions in run 210) and listen in a browser: stems in sync, fade speed, mix levels against impact sounds.
 - Open `index.html` on desktop and in a narrow portrait window to check poses, coffee swimmers, fading carriers and crowd spacing.
 - Check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
@@ -38,6 +40,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #210 First song introduction: claude_code, done; decisions.md, index.html, js/config.js +5 more
 - #208 Follow-up: Crowd Rules: codex, done; js/config.js, js/crowd.js, js/main.js +2 more
 - #207 Follow-up: Crowd Rules: claude_code, failed; js/config.js, js/crowd.js, js/main.js +3 more
 - #206 Crowd Rules: claude_code, done; decisions.md, js/config.js, js/crowd.js +6 more
@@ -45,4 +48,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - #204 Living Crowd Question: claude_code, done; decisions.md, js/config.js, js/crowd.js +2 more
 - #203 Plan 196, step 7: Independent review: codex, done
 - #202 Plan 196, step 6: Update project notes: gemini, done; decisions.md
-- #201 Plan 196, step 5: Gestures and pose tests: claude_code, done; tests/crowd.test.js

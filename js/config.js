@@ -382,7 +382,10 @@
   };
 
   var AUDIO = {
-    MUTED: false // true starts the game silent; the HUD button toggles it
+    MUTED: false, // true starts the game silent; the HUD button toggles it
+    MUSIC_SONG: 'porch-light-glow', // id from js/songs.js
+    MUSIC_LEVEL: 0.5, // stem volume at full gain (0..1)
+    MUSIC_FADE_SECONDS: 0.8 // time constant of stem fades as the beam tilts
   };
 
   Mediocrity.Config = {

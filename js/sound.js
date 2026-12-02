@@ -141,6 +141,9 @@
     if (master) {
       master.gain.value = muted ? 0 : MASTER_LEVEL;
     }
+    if (Mediocrity.Music && typeof Mediocrity.Music.setMuted === 'function') {
+      Mediocrity.Music.setMuted(muted);
+    }
   }
 
   if (typeof root.addEventListener === 'function') {

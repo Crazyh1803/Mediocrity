@@ -1,5 +1,10 @@
 # Decisions
 
+## Music: stem songs that follow the beam (first song: Porch Light Glow)
+- **Data:** songs live in `js/songs.js` (`Mediocrity.Songs.list`). Each has an `id`, a `title` and `stems`; each stem has a `src` in `assets/audio/` and a mix curve per side (`slackers` for theta < 0, `overachievers` for theta > 0) as `[degrees, gain]` points, read with linear interpolation. Every stem is at full gain inside the Golden Mean. To add a song, add its files and one entry; `Config.AUDIO.MUSIC_SONG` picks the song, `Music.load(id)` swaps it.
+- **Porch Light Glow mix:** left (slackers) the drums fade out from 4.5 to 12 deg; right (overachievers) the melody (`other`) fades out from 4.5 to 12 deg. Bass thins on both sides from 8 to 18 deg. Past 18 deg (tipping) the remaining lead stem dips to 0.6.
+- **Playback:** `js/music.js` (`Mediocrity.Music`) uses looping `<audio>` elements and `element.volume`, not WebAudio: on `file://` a MediaElementSource counts as cross-origin and plays silence. Music starts on the first user gesture. `main.js` calls `Music.update(dt, theta)` each fixed step; gains ease toward their curve with `MUSIC_FADE_SECONDS` (0.8 s), scaled by `MUSIC_LEVEL` (0.5). Once a second, stems that drift more than 60 ms from the first stem snap back to it, including across the loop point. `Audio.setMuted` also pauses or resumes the music.
+
 ## Crowd rules (run 206): commuters become residents
 Replaces the crossing, occupancy, turn-taking, hangout and refill rules of plans 181/196 and runs 194/204.
 - **Passing allowed:** figures walk past each other. There is no queue, no shared direction, no `MAX_ON_PLANK` and no "plank must be empty" rule. Only the spots figures stand on are kept `MIN_SPACING` apart: each side has `GROUND_SPOTS` (8) ground spots, and a walker reserves its target (`isSpotFree`).

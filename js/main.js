@@ -722,6 +722,10 @@
         }
       }
 
+      if (Mediocrity.Music && typeof Mediocrity.Music.update === 'function') {
+        Mediocrity.Music.update(dt, state.physics ? state.physics.theta : 0);
+      }
+
       if (Mediocrity.HUD && typeof Mediocrity.HUD.update === 'function') {
         Mediocrity.HUD.update(dt, state, layout);
       }
