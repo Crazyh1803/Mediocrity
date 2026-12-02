@@ -513,6 +513,43 @@ test('resetWorld clears the streak but keeps earned playtime', () => {
 });
 
 // -----------------------------------------------------------------------------
+// Zen no-fail clamp
+// -----------------------------------------------------------------------------
+for (const side of ['right', 'left']) {
+  test('noFail mode never triggers soft reset under extreme ' + side + ' imbalance', () => {
+    const sign = side === 'right' ? 1 : -1;
+    const cap = TIP * Config.ZEN.MAX_TILT_FRACTION;
+
+    const zen = createWorld();
+    zen.noFail = true;
+    zen.noFailFraction = Config.ZEN.MAX_TILT_FRACTION;
+    for (let i = 0; i < 4; i++) {
+      Physics.placeObject(zen, 'heavy', sign * 0.92);
+    }
+
+    let sawResetEvent = false;
+    run(zen, 8, () => {
+      if (zen.stepEvents.some((e) => e.type === 'soft_reset')) {
+        sawResetEvent = true;
+      }
+      assert.equal(zen.mode, 'active');
+      assert.equal(zen.softResetCount, 0);
+      assert.ok(Math.abs(zen.theta) <= cap + 1e-9, 'theta exceeded Zen cap: ' + zen.theta);
+    });
+    assert.equal(sawResetEvent, false);
+    assertClose(zen.theta, sign * cap, 1e-6, 'zen beam held at cap');
+    assert.equal(zen.omega, 0, 'outward angular velocity zeroed at cap');
+
+    // Without noFail, the exact same load tips into a soft reset
+    const arcade = createWorld();
+    for (let i = 0; i < 4; i++) {
+      Physics.placeObject(arcade, 'heavy', sign * 0.92);
+    }
+    stepUntil(arcade, () => arcade.softResetCount > 0, 5);
+  });
+}
+
+// -----------------------------------------------------------------------------
 // file:// compatibility
 // -----------------------------------------------------------------------------
 

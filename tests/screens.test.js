@@ -13,6 +13,7 @@ const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+const plain = (value) => JSON.parse(JSON.stringify(value));
 
 function parseMenuCopy() {
   const map = {};
@@ -103,17 +104,70 @@ function createFakeElement(tagName, id, ownerDocument) {
   return el;
 }
 
+function createMemoryStorage(initial) {
+  const store = new Map(Object.entries(initial || {}));
+  return {
+    getItem(key) { return store.has(key) ? store.get(key) : null; },
+    setItem(key, val) { store.set(key, String(val)); },
+    removeItem(key) { store.delete(key); },
+    clear() { store.clear(); }
+  };
+}
+
 function bootUI(options) {
   const opts = options || {};
   const width = opts.width || 1280;
   const height = opts.height || 720;
   const withPointerEvents = opts.pointerEvents !== false;
+  const withAudio = Boolean(opts.withAudio);
   const winListeners = {};
   const drawnText = [];
   const openedLinks = [];
   const frames = [];
+  const audioElements = [];
+  const audioGains = [];
   let nextRafId = 1;
   let canceledRafIds = [];
+
+  function FakeAudio() {
+    const el = {
+      paused: true,
+      plays: 0,
+      currentTime: 0,
+      duration: 100,
+      volume: 1,
+      play() { el.paused = false; el.plays += 1; return Promise.resolve(); },
+      pause() { el.paused = true; },
+      removeAttribute() {}
+    };
+    audioElements.push(el);
+    return el;
+  }
+
+  function FakeAudioContext() {
+    const param = () => ({
+      value: 0,
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {}
+    });
+    const node = () => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param() });
+    return {
+      state: 'running',
+      currentTime: 0,
+      sampleRate: 100,
+      destination: {},
+      createGain() {
+        const g = node();
+        audioGains.push(g);
+        return g;
+      },
+      createOscillator: node,
+      createBufferSource: node,
+      createBiquadFilter: node,
+      createBuffer: () => ({ getChannelData: () => new Float32Array(100) })
+    };
+  }
 
   function makeCtx(recordText) {
     const stub = new Proxy(function () {}, {
@@ -174,7 +228,7 @@ function bootUI(options) {
     return el;
   };
 
-  const context = vm.createContext({
+  const globals = {
     innerWidth: width,
     innerHeight: height,
     devicePixelRatio: 1,
@@ -195,7 +249,15 @@ function bootUI(options) {
       canceledRafIds.push(id);
     },
     document: doc
-  });
+  };
+  if (opts.storage) {
+    globals.localStorage = opts.storage;
+  }
+  if (withAudio) {
+    globals.Audio = FakeAudio;
+    globals.AudioContext = FakeAudioContext;
+  }
+  const context = vm.createContext(globals);
   if (withPointerEvents) {
     context.PointerEvent = function PointerEvent() {};
   }
@@ -209,6 +271,7 @@ function bootUI(options) {
     'js/renderer.js',
     'js/input.js',
     'js/hud.js',
+    ...(withAudio ? ['js/sound.js', 'js/songs.js', 'js/music.js'] : []),
     'js/main.js'
   ];
   for (const file of files) {
@@ -250,6 +313,8 @@ function bootUI(options) {
     screenRoot,
     drawnText,
     openedLinks,
+    audioElements,
+    audioGains,
     clearDrawnText,
     frames,
     canceledRafIds,
@@ -606,4 +671,316 @@ test('title and back button layouts fit cleanly within viewport on portrait and 
     assert.ok(gameBack.x >= hudMetrics.mute.x + hudMetrics.mute.w, `${w}x${h} game Back clear of mute`);
     assert.ok(gameBack.x + gameBack.w <= w, `${w}x${h} game Back within viewport`);
   }
+});
+
+test('Back works from every non-title screen including Zen game, Arcade game, Settings and Credits', () => {
+  const storage = createMemoryStorage();
+  const ui = bootUI({ withAudio: true, storage });
+  const button = (id) => ui.screenRoot.children.find((b) => b.getAttribute('data-screen-button') === id);
+
+  assert.equal(ui.screens.getCurrent(), 'title');
+  assert.equal(ui.screens.canGoBack(), false);
+  assert.equal(button('back'), undefined);
+
+  // title -> zen -> game -> Back (zen) -> Back (title)
+  button('zen').click();
+  assert.equal(ui.screens.getCurrent(), 'zen');
+  assert.deepEqual(plain(ui.screens.getHistory()), ['title']);
+  assert.equal(ui.screens.canGoBack(), true);
+  assert.ok(button('back'));
+
+  button('theme-everyday_desk').click();
+  assert.equal(ui.screens.getCurrent(), 'game');
+  assert.equal(ui.state.running, true);
+  assert.deepEqual(plain(ui.screens.getHistory()), ['title', 'zen']);
+  assert.ok(button('back'));
+
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'zen');
+  assert.equal(ui.state.running, false);
+  assert.deepEqual(plain(ui.screens.getHistory()), ['title']);
+
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'title');
+  assert.deepEqual(plain(ui.screens.getHistory()), []);
+
+  // title -> arcade -> each difficulty -> game -> Back (arcade) -> Back (title)
+  button('arcade').click();
+  assert.equal(ui.screens.getCurrent(), 'arcade');
+  assert.deepEqual(plain(ui.screens.getHistory()), ['title']);
+
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    button(difficulty).click();
+    assert.equal(ui.screens.getCurrent(), 'game');
+    assert.equal(ui.state.running, true);
+    assert.deepEqual(plain(ui.screens.getHistory()), ['title', 'arcade']);
+    button('back').click();
+    assert.equal(ui.screens.getCurrent(), 'arcade');
+    assert.equal(ui.state.running, false);
+  }
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'title');
+
+  // title -> settings -> Back (title), and Escape -> title
+  button('settings').click();
+  assert.equal(ui.screens.getCurrent(), 'settings');
+  assert.equal(ui.screens.canGoBack(), true);
+  assert.ok(button('back'));
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'title');
+
+  button('settings').click();
+  ui.dispatchWindow('keydown', { key: 'Escape' });
+  assert.equal(ui.screens.getCurrent(), 'title');
+
+  // title -> credits -> Back (title), and Escape -> title
+  button('credits').click();
+  assert.equal(ui.screens.getCurrent(), 'credits');
+  assert.equal(ui.screens.canGoBack(), true);
+  assert.ok(button('back'));
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'title');
+
+  button('credits').click();
+  ui.dispatchWindow('keydown', { key: 'Escape' });
+  assert.equal(ui.screens.getCurrent(), 'title');
+});
+
+test('Easy, Medium and Hard commuter table defines exact progression and governs crowd behavior', () => {
+  const ui = bootUI();
+  const { Config, Crowd } = ui.Mediocrity;
+  const { ARCADE, CROWD } = Config;
+
+  assert.deepEqual(Object.keys(ARCADE), ['easy', 'medium', 'hard']);
+  assert.deepEqual(plain(ARCADE.easy), {
+    sizePerSide: 2,
+    minFigures: 5,
+    maxFigures: 7,
+    waveIntervalScale: 1.5,
+    waveSizeMax: 2,
+    speedScale: 0.8
+  });
+  assert.deepEqual(plain(ARCADE.medium), {
+    sizePerSide: CROWD.SIZE_PER_SIDE,
+    minFigures: CROWD.MIN_FIGURES,
+    maxFigures: CROWD.MAX_FIGURES,
+    waveIntervalScale: 1,
+    waveSizeMax: CROWD.WAVE_SIZE_MAX,
+    speedScale: 1
+  });
+  assert.deepEqual(plain(ARCADE.hard), {
+    sizePerSide: 4,
+    minFigures: 9,
+    maxFigures: 12,
+    waveIntervalScale: 0.7,
+    waveSizeMax: 4,
+    speedScale: 1.2
+  });
+
+  // Strict difficulty progression: Easy < Medium < Hard for counts/speed, inverse for wave interval
+  assert.ok(ARCADE.easy.sizePerSide < ARCADE.medium.sizePerSide && ARCADE.medium.sizePerSide < ARCADE.hard.sizePerSide);
+  assert.ok(ARCADE.easy.minFigures < ARCADE.medium.minFigures && ARCADE.medium.minFigures < ARCADE.hard.minFigures);
+  assert.ok(ARCADE.easy.maxFigures < ARCADE.medium.maxFigures && ARCADE.medium.maxFigures < ARCADE.hard.maxFigures);
+  assert.ok(ARCADE.easy.waveSizeMax < ARCADE.medium.waveSizeMax && ARCADE.medium.waveSizeMax < ARCADE.hard.waveSizeMax);
+  assert.ok(ARCADE.easy.speedScale < ARCADE.medium.speedScale && ARCADE.medium.speedScale < ARCADE.hard.speedScale);
+  assert.ok(ARCADE.easy.waveIntervalScale > ARCADE.medium.waveIntervalScale && ARCADE.medium.waveIntervalScale > ARCADE.hard.waveIntervalScale);
+
+  const initialWaveTimes = {};
+  for (const difficulty of ['easy', 'medium', 'hard']) {
+    const tuning = ARCADE[difficulty];
+
+    // Fixed rng = 0.5 for deterministic starting wave timer and walk speed
+    const crowd = Crowd.createCrowd({ rng: () => 0.5, tuning });
+    Crowd.populateSides(crowd);
+    initialWaveTimes[difficulty] = crowd.timeToNextWave;
+
+    assert.equal(crowd.figures.length, 2 * tuning.sizePerSide, `${difficulty} starting count`);
+    assert.ok(
+      crowd.figures.every((f) => Math.abs(f.speed - CROWD.CASUAL_WALK_SPEED * tuning.speedScale) < 1e-9),
+      `${difficulty} walk speed`
+    );
+
+    // Trigger a wave with maximum random roll (0.999) to check waveSizeMax
+    const waveCrowd = Crowd.createCrowd({ rng: () => 0.999, tuning });
+    waveCrowd.timeToNextWave = 0;
+    Crowd.update(waveCrowd, 1 / 60, 0, []);
+    const spawnedInWave = waveCrowd.figures.length + waveCrowd.pending.length;
+    assert.equal(spawnedInWave, tuning.waveSizeMax, `${difficulty} max wave size`);
+
+    // Waves stop adding figures once maxFigures is reached
+    const capped = Crowd.createCrowd({ rng: () => 0.5, tuning });
+    for (let i = 0; i < tuning.maxFigures; i++) {
+      Crowd.spawn(capped, { x: -0.7 + (i * 0.1), state: Crowd.STATES.IDLE });
+    }
+    capped.timeToNextWave = 0;
+    Crowd.update(capped, 1 / 60, 0, []);
+    assert.equal(capped.figures.length + capped.pending.length, tuning.maxFigures, `${difficulty} maxFigures cap`);
+
+    // Residents do not leave when staying count is at or below minFigures
+    const savedWeights = Object.assign({}, CROWD.ROUTINE_WEIGHTS);
+    try {
+      for (const k of Object.keys(CROWD.ROUTINE_WEIGHTS)) {
+        CROWD.ROUTINE_WEIGHTS[k] = k === 'leave' ? 1 : 0;
+      }
+      const floorCrowd = Crowd.createCrowd({ rng: () => 0.5, waves: false, tuning });
+      for (let i = 0; i < tuning.minFigures; i++) {
+        const f = Crowd.spawn(floorCrowd, { x: -0.75 + i * 0.14, state: Crowd.STATES.IDLE });
+        f.routineTime = 0;
+      }
+      Crowd.update(floorCrowd, 1 / 60, 0, []);
+      assert.equal(
+        floorCrowd.stats.leaves,
+        0,
+        `${difficulty} does not leave at minFigures (${tuning.minFigures})`
+      );
+
+      // A fresh crowd with minFigures + 1 idle residents permits leaving
+      const aboveCrowd = Crowd.createCrowd({ rng: () => 0.5, waves: false, tuning });
+      for (let i = 0; i < tuning.minFigures + 1; i++) {
+        const f = Crowd.spawn(aboveCrowd, { x: -0.75 + i * 0.14, state: Crowd.STATES.IDLE });
+        f.routineTime = 0;
+      }
+      Crowd.update(aboveCrowd, 1 / 60, 0, []);
+      assert.ok(
+        aboveCrowd.stats.leaves >= 1 &&
+          aboveCrowd.figures.some((f) => f.plan && f.plan.kind === 'exit'),
+        `${difficulty} allows leaving above minFigures (${tuning.minFigures})`
+      );
+    } finally {
+      Object.assign(CROWD.ROUTINE_WEIGHTS, savedWeights);
+    }
+  }
+
+  assert.ok(initialWaveTimes.easy > initialWaveTimes.medium && initialWaveTimes.medium > initialWaveTimes.hard);
+});
+
+test('Zen Mode starts from theme select, stays calmer, and never fails under sustained imbalance', () => {
+  const copy = parseMenuCopy();
+  const ui = bootUI();
+  const { Config, Physics } = ui.Mediocrity;
+  const button = (id) => ui.screenRoot.children.find((b) => b.getAttribute('data-screen-button') === id);
+
+  ui.clearDrawnText();
+  button('zen').click();
+  assert.equal(ui.screens.getCurrent(), 'zen');
+  assert.deepEqual(
+    ui.screenRoot.children.map((b) => b.getAttribute('data-screen-button')),
+    ['theme-everyday_desk', 'back']
+  );
+  const zenTexts = ui.drawnText.map((entry) => entry.text);
+  assert.ok(zenTexts.includes(copy.title_zen), 'Zen screen renders Zen Mode title');
+  assert.ok(zenTexts.includes(copy.desc_zen), 'Zen screen renders Zen description');
+  assert.ok(zenTexts.includes('Everyday Desk'), 'Zen screen renders Everyday Desk theme');
+  assert.ok(zenTexts.includes(copy.back), 'Zen screen renders Back');
+
+  button('theme-everyday_desk').click();
+  assert.equal(ui.screens.getCurrent(), 'game');
+  assert.equal(ui.state.mode, 'zen');
+  assert.deepEqual(plain(ui.state.modeOptions), { theme: 'everyday_desk' });
+  assert.equal(ui.state.physics.noFail, true);
+  assert.deepEqual(plain(ui.state.crowd.tuning), {
+    waveIntervalScale: Config.ZEN.WAVE_INTERVAL_SCALE,
+    waveSizeMax: Config.ZEN.WAVE_SIZE_MAX,
+    maxFigures: Config.ZEN.MAX_FIGURES,
+    speedScale: Config.ZEN.SPEED_SCALE
+  });
+
+  const cap = ui.state.physics.params.TIPPING_POINT_RAD * Config.ZEN.MAX_TILT_FRACTION;
+  for (const sign of [1, -1]) {
+    ui.app.restart();
+    for (let i = 0; i < 4; i++) {
+      Physics.placeObject(ui.state.physics, 'heavy', sign * 0.92);
+    }
+    for (let step = 0; step < 360; step++) {
+      ui.app.stepOnce();
+      assert.equal(ui.state.physics.mode, 'active', 'Zen must remain active');
+      assert.equal(ui.state.physics.softResetCount, 0, 'Zen must never soft-reset');
+      assert.ok(Math.abs(ui.state.physics.theta) <= cap + 1e-9, 'Zen angle stays capped');
+    }
+  }
+
+  // Returning to Arcade restores normal failing behavior
+  button('back').click();
+  button('back').click();
+  button('arcade').click();
+  button('medium').click();
+  assert.equal(ui.state.mode, 'arcade');
+  assert.equal(ui.state.physics.noFail, false);
+  for (let i = 0; i < 4; i++) {
+    Physics.placeObject(ui.state.physics, 'heavy', 0.92);
+  }
+  for (let step = 0; step < 180 && ui.state.physics.softResetCount === 0; step++) {
+    ui.app.stepOnce();
+  }
+  assert.ok(ui.state.physics.softResetCount >= 1, 'Arcade triggers soft reset under heavy imbalance');
+});
+
+test('Settings screen persists volumes and track exclusions across reload and skips excluded tracks on play', () => {
+  const copy = parseMenuCopy();
+  const storage = createMemoryStorage();
+  const ui = bootUI({ withAudio: true, storage });
+  const button = (id) => ui.screenRoot.children.find((b) => b.getAttribute('data-screen-button') === id);
+
+  ui.clearDrawnText();
+  button('settings').click();
+  assert.equal(ui.screens.getCurrent(), 'settings');
+
+  const songIds = ui.Mediocrity.Songs.list.map((s) => s.id);
+  assert.deepEqual(
+    ui.screenRoot.children.map((b) => b.getAttribute('data-screen-button')),
+    ['music-volume', 'sfx-volume', ...songIds.map((id) => 'track-' + id), 'back']
+  );
+
+  // Initial rendered copy matches notes/menu_copy.md
+  let texts = ui.drawnText.map((entry) => entry.text);
+  assert.ok(texts.includes(`${copy.music_volume}: 100%`));
+  assert.ok(texts.includes(`${copy.sfx_volume}: 100%`));
+  assert.ok(texts.includes(`${copy.tracks}: ${copy.in_rotation}`));
+
+  // Step music volume: 100% -> 0% -> 10%; SFX volume: 100% -> 0% -> 10% -> 20%
+  button('music-volume').click();
+  assert.equal(ui.Mediocrity.Settings.get().musicVolume, 0);
+  button('music-volume').click();
+  assert.equal(ui.Mediocrity.Settings.get().musicVolume, 0.1);
+
+  button('sfx-volume').click();
+  button('sfx-volume').click();
+  button('sfx-volume').click();
+  assert.equal(ui.Mediocrity.Settings.get().sfxVolume, 0.2);
+
+  // Exclude the currently playing track (porch-light-glow)
+  assert.equal(ui.Mediocrity.Music.currentSong(), 'porch-light-glow');
+  ui.clearDrawnText();
+  button('track-porch-light-glow').click();
+  assert.equal(ui.Mediocrity.Settings.isTrackEnabled('porch-light-glow'), false);
+  texts = ui.drawnText.map((entry) => entry.text);
+  assert.ok(texts.includes(`${copy.tracks}: -`), 'excluded track displays "-" status');
+
+  // Cannot exclude the last remaining enabled track from Settings
+  button('track-dusty-crate-loop').click();
+  assert.equal(ui.Mediocrity.Settings.isTrackEnabled('dusty-crate-loop'), true);
+
+  // Starting a game switches away from the excluded track immediately
+  button('back').click();
+  button('zen').click();
+  button('theme-everyday_desk').click();
+  assert.equal(ui.Mediocrity.Music.currentSong(), 'dusty-crate-loop');
+
+  // Reloading in a new UI instance with the same localStorage restores everything
+  const reloaded = bootUI({ withAudio: true, storage });
+  assert.deepEqual(plain(reloaded.Mediocrity.Settings.get()), {
+    musicVolume: 0.1,
+    sfxVolume: 0.2,
+    excluded: ['porch-light-glow']
+  });
+  assert.equal(reloaded.Mediocrity.Music.currentSong(), 'dusty-crate-loop');
+
+  const rButton = (id) => reloaded.screenRoot.children.find((b) => b.getAttribute('data-screen-button') === id);
+  reloaded.clearDrawnText();
+  rButton('settings').click();
+  const rTexts = reloaded.drawnText.map((entry) => entry.text);
+  assert.ok(rTexts.includes(`${copy.music_volume}: 10%`), 'reloaded Music Volume label');
+  assert.ok(rTexts.includes(`${copy.sfx_volume}: 20%`), 'reloaded SFX Volume label');
+  assert.ok(rTexts.includes(`${copy.tracks}: -`), 'reloaded excluded track label');
+  assert.ok(rTexts.includes(`${copy.tracks}: ${copy.in_rotation}`), 'reloaded enabled track label');
 });

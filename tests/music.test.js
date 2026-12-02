@@ -12,10 +12,24 @@ const vm = require('node:vm');
 const ROOT = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const DEG = Math.PI / 180;
+const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function boot(configOverrides) {
+function createMemoryStorage(initial) {
+  const store = new Map(Object.entries(initial || {}));
+  return {
+    getItem(key) { return store.has(key) ? store.get(key) : null; },
+    setItem(key, val) { store.set(key, String(val)); },
+    removeItem(key) { store.delete(key); },
+    clear() { store.clear(); },
+    dump() { return Object.fromEntries(store.entries()); }
+  };
+}
+
+function boot(configOverrides, options) {
+  const opts = options || {};
   const listeners = {};
   const elements = [];
+  const gains = [];
 
   function FakeAudio() {
     const el = {
@@ -32,10 +46,40 @@ function boot(configOverrides) {
     return el;
   }
 
-  const context = vm.createContext({
+  function FakeAudioContext() {
+    const param = () => ({
+      value: 0,
+      setValueAtTime() {},
+      linearRampToValueAtTime() {},
+      exponentialRampToValueAtTime() {}
+    });
+    const node = () => ({ connect() {}, start() {}, stop() {}, gain: param(), frequency: param() });
+    return {
+      state: 'running',
+      currentTime: 0,
+      sampleRate: 100,
+      destination: {},
+      createGain() {
+        const g = node();
+        gains.push(g);
+        return g;
+      },
+      createOscillator: node,
+      createBufferSource: node,
+      createBiquadFilter: node,
+      createBuffer: () => ({ getChannelData: () => new Float32Array(100) })
+    };
+  }
+
+  const globals = {
     Audio: FakeAudio,
+    AudioContext: FakeAudioContext,
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }
-  });
+  };
+  if (opts.storage) {
+    globals.localStorage = opts.storage;
+  }
+  const context = vm.createContext(globals);
   context.window = context;
 
   vm.runInContext(read('js/config.js'), context, { filename: 'js/config.js' });
@@ -47,7 +91,8 @@ function boot(configOverrides) {
   return {
     game: context.Mediocrity,
     elements,
-    gesture: () => listeners.pointerdown.forEach((fn) => fn())
+    gains,
+    gesture: () => (listeners.pointerdown || []).forEach((fn) => fn())
   };
 }
 
@@ -205,4 +250,157 @@ test('loading an unknown song keeps the current one', () => {
   const { game } = boot();
   assert.equal(game.Music.load('no-such-song'), false);
   assert.equal(game.Music.currentSong(), 'porch-light-glow');
+});
+
+test('every audio file in assets/audio/ is registered and Dusty Crate Loop loads with matching stem curves', () => {
+  const { game, elements } = boot();
+  const audioDir = path.join(ROOT, 'assets', 'audio');
+  const audioFiles = fs.readdirSync(audioDir)
+    .filter((name) => name.endsWith('.m4a'))
+    .map((name) => 'assets/audio/' + name)
+    .sort();
+  const registeredSrcs = plain(game.Songs.list)
+    .flatMap((song) => song.stems.map((stem) => stem.src))
+    .sort();
+  assert.deepEqual(registeredSrcs, audioFiles, 'every .m4a file in assets/audio/ must be registered in js/songs.js');
+
+  const added = game.Songs.byId('dusty-crate-loop');
+  assert.ok(added, 'dusty-crate-loop is registered');
+  assert.equal(added.title, 'Dusty Crate Loop');
+  assert.deepEqual(plain(added.stems).map((s) => s.id), ['other', 'bass', 'drums']);
+
+  const edge = game.Config.PHYSICS.GOLDEN_MEAN_DEG;
+  const [other, bass, drums] = added.stems;
+  assert.equal(game.Music.stemGain(other, 20 * DEG), 1);
+  assert.equal(game.Music.stemGain(other, -20 * DEG), 1);
+  for (const stem of [bass, drums]) {
+    assert.equal(game.Music.stemGain(stem, 0), 1);
+    assert.equal(game.Music.stemGain(stem, (edge + 0.1) * DEG), 0);
+    assert.equal(game.Music.stemGain(stem, -(edge + 0.1) * DEG), 0);
+  }
+
+  const beforeCount = elements.length;
+  assert.equal(game.Music.load('dusty-crate-loop'), true);
+  assert.equal(game.Music.currentSong(), 'dusty-crate-loop');
+  assert.equal(elements.length - beforeCount, 3);
+});
+
+test('settings persist through localStorage across reload and wire into music and SFX volumes', () => {
+  const storage = createMemoryStorage();
+  const first = boot(null, { storage });
+  first.gesture();
+
+  // Defaults when localStorage is empty
+  assert.deepEqual(plain(first.game.Settings.get()), { musicVolume: 1, sfxVolume: 1, excluded: [] });
+
+  first.game.Settings.setMusicVolume(0.4);
+  first.game.Settings.setSfxVolume(0.5);
+  first.game.Settings.setTrackEnabled('porch-light-glow', false);
+
+  const saved = JSON.parse(storage.getItem('mediocrity.settings'));
+  assert.deepEqual(saved, {
+    musicVolume: 0.4,
+    sfxVolume: 0.5,
+    excluded: ['porch-light-glow']
+  });
+
+  // Live volume wiring on the first session
+  first.game.Music.update(1 / 60, 0);
+  const expectedMusicVol = first.game.Config.AUDIO.MUSIC_LEVEL * 0.4;
+  assert.ok(first.elements.every((el) => Math.abs(el.volume - expectedMusicVol) < 0.01));
+  assert.ok(Math.abs(first.gains[0].gain.value - 0.4 * 0.5) < 1e-9, 'SFX master gain scaled by sfxVolume');
+
+  // Re-enabling removes the track from excluded; clamping bounds invalid volumes
+  first.game.Settings.setMusicVolume(2.5);
+  assert.equal(first.game.Settings.get().musicVolume, 1);
+  first.game.Settings.setMusicVolume(-0.5);
+  assert.equal(first.game.Settings.get().musicVolume, 0);
+  first.game.Settings.setMusicVolume(0.3);
+  first.game.Settings.setSfxVolume(0.25);
+
+  // Fresh boot simulating page reload with the same localStorage
+  const reloaded = boot(null, { storage });
+  assert.deepEqual(plain(reloaded.game.Settings.get()), {
+    musicVolume: 0.3,
+    sfxVolume: 0.25,
+    excluded: ['porch-light-glow']
+  });
+  assert.equal(reloaded.game.Settings.isTrackEnabled('porch-light-glow'), false);
+  assert.equal(reloaded.game.Settings.isTrackEnabled('dusty-crate-loop'), true);
+  // Startup skips the excluded default song
+  assert.equal(reloaded.game.Music.currentSong(), 'dusty-crate-loop');
+
+  reloaded.gesture();
+  reloaded.game.Music.update(1 / 60, 0);
+  const reloadedMusicVol = reloaded.game.Config.AUDIO.MUSIC_LEVEL * 0.3;
+  assert.ok(reloaded.elements.every((el) => Math.abs(el.volume - reloadedMusicVol) < 0.01));
+  assert.ok(Math.abs(reloaded.gains[0].gain.value - 0.4 * 0.25) < 1e-9, 'reloaded SFX master gain uses persisted volume');
+
+  // Muting still overrides SFX volume until unmuted
+  reloaded.game.Audio.setMuted(true);
+  assert.equal(reloaded.gains[0].gain.value, 0);
+  reloaded.game.Audio.setMuted(false);
+  assert.ok(Math.abs(reloaded.gains[0].gain.value - 0.4 * 0.25) < 1e-9);
+});
+
+test('corrupted or throwing localStorage falls back safely without crashing', () => {
+  const brokenJson = createMemoryStorage({ 'mediocrity.settings': '{not valid json' });
+  const a = boot(null, { storage: brokenJson });
+  assert.deepEqual(plain(a.game.Settings.get()), { musicVolume: 1, sfxVolume: 1, excluded: [] });
+
+  const badFields = createMemoryStorage({
+    'mediocrity.settings': JSON.stringify({ musicVolume: 'loud', sfxVolume: NaN, excluded: [42, 'porch-light-glow'] })
+  });
+  const b = boot(null, { storage: badFields });
+  assert.deepEqual(plain(b.game.Settings.get()), { musicVolume: 1, sfxVolume: 1, excluded: ['porch-light-glow'] });
+
+  const throwingStorage = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('blocked'); }
+  };
+  const c = boot(null, { storage: throwingStorage });
+  c.game.Settings.setMusicVolume(0.6);
+  assert.equal(c.game.Settings.get().musicVolume, 0.6);
+});
+
+test('excluded tracks are skipped by Music.next(), loop wrap-around, and rotation fallback', () => {
+  const storage = createMemoryStorage();
+  const { game, elements, gesture } = boot(null, { storage });
+  gesture();
+
+  // With both tracks enabled, next() alternates between them
+  assert.equal(game.Music.currentSong(), 'porch-light-glow');
+  assert.equal(game.Music.next(), true);
+  assert.equal(game.Music.currentSong(), 'dusty-crate-loop');
+  assert.equal(game.Music.next(), true);
+  assert.equal(game.Music.currentSong(), 'porch-light-glow');
+
+  // Exclude dusty-crate-loop: rotation skips it on both next() and loop wrap
+  game.Settings.setTrackEnabled('dusty-crate-loop', false);
+  assert.deepEqual(plain(game.Settings.rotation()).map((s) => s.id), ['porch-light-glow']);
+  assert.equal(game.Music.next(), true);
+  assert.equal(game.Music.currentSong(), 'porch-light-glow');
+
+  // Add a third song to verify skipping a middle excluded track jumps directly from 1 -> 3 -> 1
+  const sampleStems = game.Songs.byId('porch-light-glow').stems;
+  game.Songs.list.push({ id: 'third-track', title: 'Third Track', stems: sampleStems });
+  assert.deepEqual(plain(game.Settings.rotation()).map((s) => s.id), ['porch-light-glow', 'third-track']);
+
+  // Leader wrap-around triggers rotation and skips excluded dusty-crate-loop
+  const currentLeader = elements[elements.length - 3];
+  currentLeader.currentTime = 95;
+  game.Music.update(1 / 60, 0);
+  currentLeader.currentTime = 0.2;
+  game.Music.update(1 / 60, 0);
+  assert.equal(game.Music.currentSong(), 'third-track');
+
+  // Next wraps back to porch-light-glow, still skipping dusty-crate-loop
+  assert.equal(game.Music.next(), true);
+  assert.equal(game.Music.currentSong(), 'porch-light-glow');
+
+  // If every song is excluded directly, rotation falls back to all songs so music never empties
+  for (const song of game.Songs.list) {
+    game.Settings.setTrackEnabled(song.id, false);
+  }
+  assert.equal(game.Settings.rotation().length, game.Songs.list.length);
 });
