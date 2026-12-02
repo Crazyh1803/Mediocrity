@@ -24,7 +24,11 @@ const SEEDED_RANDOM = `(function (seed) {
 })`;
 
 // seed (optional): replaces Math.random in the game with a seeded generator
-function bootGame(seed) {
+// options.difficulty (optional): Arcade difficulty (default Medium)
+// options.lean: keep the Arcade lean on. Off by default, since these tests
+// check the crowd and the lean would tip the beam within minutes.
+function bootGame(seed, options) {
+  const opts = options || {};
   // Accepts any canvas call; every method returns the same stub
   const ctx = new Proxy(function () {}, {
     get: (target, key) => (key === Symbol.toPrimitive ? () => 0 : ctx),
@@ -59,7 +63,10 @@ function bootGame(seed) {
   }
 
   const { app, Config, Physics, Crowd } = context.Mediocrity;
-  app.startMode('arcade');
+  app.startMode('arcade', opts.difficulty ? { difficulty: opts.difficulty } : undefined);
+  if (!opts.lean) {
+    app.state.physics.leanSeconds = 0;
+  }
   let time = 0;
   function runFrames(count) {
     for (let i = 0; i < count; i++) {
@@ -483,4 +490,61 @@ test('a soft reset drops a carried item', () => {
   assert.ok(!state.crowd.figures.includes(carrier));
   app.stepOnce(); // The crowd carries on without them
   assert.ok(state.crowd.figures.every((f) => !f.carry));
+});
+
+// Arcade difficulty is measured by how long the beam holds without drops:
+// Easy 2:00, Medium 1:30, Hard 0:45 (Config.ARCADE[*].levelSeconds)
+function secondsUntilTip(difficulty, seed) {
+  const game = bootGame(seed, { difficulty, lean: true });
+  const { state, app, Config } = game;
+  const dt = Config.LOOP.FIXED_DT;
+  const limit = Config.ARCADE[difficulty].levelSeconds * 2;
+  for (let i = 1; i <= Math.round(limit / dt); i++) {
+    app.stepOnce();
+    if (state.physics.softResetCount > 0) {
+      return i * dt;
+    }
+  }
+  return Infinity;
+}
+
+for (const [difficulty, target] of [['easy', 120], ['medium', 90], ['hard', 45]]) {
+  test('Arcade ' + difficulty + ': with no drops the beam tips after about ' + target + ' s', () => {
+    const { Config } = bootGame();
+    assert.equal(Config.ARCADE[difficulty].levelSeconds, target);
+    for (const seed of [1, 2, 3]) {
+      const tip = secondsUntilTip(difficulty, seed);
+      // The crowd nudges the beam a little either way
+      assert.ok(tip >= target * 0.85 && tip <= target * 1.15, `seed ${seed}: tipped at ${tip.toFixed(1)} s`);
+    }
+  });
+}
+
+test('after a tip the lean starts again from zero toward the other side', () => {
+  const { state, app, Config, Physics } = bootGame(1, { difficulty: 'hard', lean: true });
+  for (let i = 0; i < 100; i++) app.stepOnce();
+  assert.ok(state.physics.leanTorque > 0);
+  Physics.triggerSoftReset(state.physics, 1);
+  assert.equal(state.physics.leanTorque, 0);
+  assert.equal(state.physics.leanDir, -1);
+  for (let i = 0; i < 3000 && state.physics.mode === 'soft_reset'; i++) app.stepOnce();
+  for (let i = 0; i < 100; i++) app.stepOnce();
+  assert.ok(state.physics.leanTorque < 0);
+  assert.ok(Config.ARCADE.hard.levelSeconds > 0);
+});
+
+test('a drop on the other side holds the lean off', () => {
+  const { state, app, Config, Physics } = bootGame(1, { difficulty: 'hard', lean: true });
+  Physics.placeObject(state.physics, 'medium', -0.15);
+  const steps = Math.round(Config.ARCADE.hard.levelSeconds * 1.15 / Config.LOOP.FIXED_DT);
+  for (let i = 0; i < steps; i++) app.stepOnce();
+  assert.equal(state.physics.softResetCount, 0);
+});
+
+test('Zen has no lean', () => {
+  const game = bootGame(1, { lean: true });
+  game.app.startMode('zen');
+  assert.equal(game.state.physics.leanSeconds, 0);
+  stepSeconds(game, 5);
+  assert.equal(game.state.physics.leanTorque, 0);
 });

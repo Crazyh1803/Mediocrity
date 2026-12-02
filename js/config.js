@@ -86,7 +86,13 @@
     // GROUND_ITEM_FADE_SEC of GROUND_ITEM_LIFESPAN, then is gone
     GROUND_ITEM_LIFESPAN: 10.0,
     GROUND_ITEM_FADE_SEC: 1.5,
-    CROWD_MASS: CROWD_MASS
+    CROWD_MASS: CROWD_MASS,
+    // Arcade lean (see ARCADE.levelSeconds): the lean torque swings back and
+    // forth between +/- this multiple of the torque that tips the beam
+    LEAN_CAP_FRACTION: 1.5,
+    // ...and while it runs, the crowd's pull on the beam is capped at this
+    // share of the tipping torque, so the times hold to within about 10%
+    LEAN_CROWD_SHARE: 0.1
   };
 
   // Crowd silhouettes: positions in normalized beam units, speeds in units per second
@@ -407,6 +413,10 @@
   //   dampingC     - how quickly swings die out (lower swings more)
   //   tippingDeg   - tilt that triggers the soft reset (lower is less forgiving;
   //                  keep <= TIPPING_POINT_DEG so the plank end stays above GROUND_Y)
+  //   levelSeconds - the main difficulty measure: with no drops, a slow lean
+  //                  tips the beam after about this many seconds (it builds
+  //                  from zero each round, starting on the side opposite the
+  //                  last tip, and the player counters it with drops)
   var ARCADE = {
     easy: {
       sizePerSide: 2,
@@ -418,7 +428,8 @@
       residentMass: CROWD_MASS,
       springK: 6.0,
       dampingC: 14.0,
-      tippingDeg: TIPPING_POINT_DEG
+      tippingDeg: TIPPING_POINT_DEG,
+      levelSeconds: 120
     },
     medium: {
       sizePerSide: CROWD.SIZE_PER_SIDE,
@@ -430,7 +441,8 @@
       residentMass: 0.3,
       springK: 4.8,
       dampingC: 11.0,
-      tippingDeg: 16.0
+      tippingDeg: 16.0,
+      levelSeconds: 90
     },
     hard: {
       sizePerSide: 4,
@@ -442,7 +454,8 @@
       residentMass: 0.5,
       springK: 4.0,
       dampingC: 8.5,
-      tippingDeg: 14.0
+      tippingDeg: 14.0,
+      levelSeconds: 45
     }
   };
 

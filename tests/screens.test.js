@@ -561,6 +561,7 @@ test('Arcade menu uses the specified copy and starts each difficulty with its co
     assert.equal(physics.params.SPRING_K, tuning.springK);
     assert.equal(physics.params.DAMPING_C, tuning.dampingC);
     assert.ok(Math.abs(physics.params.TIPPING_POINT_RAD - tuning.tippingDeg * Math.PI / 180) < 1e-12);
+    assert.equal(physics.leanSeconds, tuning.levelSeconds);
 
     physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
     ui.app.stepOnce();
@@ -579,6 +580,7 @@ test('Arcade menu uses the specified copy and starts each difficulty with its co
   assert.equal(physics.params.SPRING_K, Config.PHYSICS.SPRING_K);
   assert.equal(physics.params.DAMPING_C, Config.PHYSICS.DAMPING_C);
   assert.equal(physics.params.TIPPING_POINT_RAD, Config.PHYSICS.TIPPING_POINT_RAD);
+  assert.equal(physics.leanSeconds, 0);
   assert.ok(ui.state.crowd.figures.every((figure) => figure.mass === Config.CROWD.SILHOUETTE_MASS));
   const resetCount = physics.softResetCount;
   physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
@@ -771,7 +773,8 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     residentMass: Config.PHYSICS.CROWD_MASS,
     springK: 6.0,
     dampingC: 14.0,
-    tippingDeg: Config.PHYSICS.TIPPING_POINT_DEG
+    tippingDeg: Config.PHYSICS.TIPPING_POINT_DEG,
+    levelSeconds: 120
   });
   assert.deepEqual(plain(ARCADE.medium), {
     sizePerSide: CROWD.SIZE_PER_SIDE,
@@ -783,7 +786,8 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     residentMass: 0.3,
     springK: 4.8,
     dampingC: 11.0,
-    tippingDeg: 16.0
+    tippingDeg: 16.0,
+    levelSeconds: 90
   });
   assert.deepEqual(plain(ARCADE.hard), {
     sizePerSide: 4,
@@ -795,13 +799,15 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     residentMass: 0.5,
     springK: 4.0,
     dampingC: 8.5,
-    tippingDeg: 14.0
+    tippingDeg: 14.0,
+    levelSeconds: 45
   });
   // Beam attention: heavier residents, weaker centring, less damping, earlier tip
   assert.ok(ARCADE.easy.residentMass < ARCADE.medium.residentMass && ARCADE.medium.residentMass < ARCADE.hard.residentMass);
   assert.ok(ARCADE.easy.springK > ARCADE.medium.springK && ARCADE.medium.springK > ARCADE.hard.springK);
   assert.ok(ARCADE.easy.dampingC > ARCADE.medium.dampingC && ARCADE.medium.dampingC > ARCADE.hard.dampingC);
   assert.ok(ARCADE.easy.tippingDeg > ARCADE.medium.tippingDeg && ARCADE.medium.tippingDeg > ARCADE.hard.tippingDeg);
+  assert.ok(ARCADE.easy.levelSeconds > ARCADE.medium.levelSeconds && ARCADE.medium.levelSeconds > ARCADE.hard.levelSeconds);
 
   // Strict difficulty progression: Easy < Medium < Hard for counts/speed, inverse for wave interval
   assert.ok(ARCADE.easy.sizePerSide < ARCADE.medium.sizePerSide && ARCADE.medium.sizePerSide < ARCADE.hard.sizePerSide);

@@ -76,7 +76,9 @@
     OBJECT_LIFESPAN: 25.0,
     GROUND_ITEM_LIFESPAN: 10.0,
     GROUND_ITEM_FADE_SEC: 1.5,
-    CROWD_MASS: 0.15
+    CROWD_MASS: 0.15,
+    LEAN_CAP_FRACTION: 1.5,
+    LEAN_CROWD_SHARE: 0.1
   };
 
   var ZONES = Config.ZONES || DEFAULT_ZONES;
@@ -285,6 +287,11 @@
       // Surface friction (1.0 in active mode, 0.0 during soft-reset slide-off)
       friction: 1.0,
 
+      // Arcade lean (see stepLean): 0 leanSeconds turns it off
+      leanSeconds: 0,
+      leanTorque: 0,
+      leanDir: 1,
+
       // Zone & mode state
       mode: 'active', // 'active' | 'soft_reset'
       zone: ZONES.GOLDEN_MEAN,
@@ -340,6 +347,8 @@
     world.netTorque = 0;
 
     world.friction = 1.0;
+    world.leanTorque = 0;
+    world.leanDir = 1;
     world.mode = 'active';
     world.zone = ZONES.GOLDEN_MEAN;
     world.angleZone = ZONES.GOLDEN_MEAN;
@@ -594,10 +603,18 @@
       totalMass += walkerMass;
     }
 
-    var externalTorque = objectTorque + crowdTorque;
+    // While the Arcade lean runs, the crowd's pull is capped at a share of the
+    // tipping torque, so the beam tips close to leanSeconds without drops
+    var crowdPull = crowdTorque;
+    if (world.leanSeconds > 0 && !world.noFail) {
+      var crowdCap = p.SPRING_K * p.TIPPING_POINT_RAD * (p.LEAN_CROWD_SHARE >= 0 ? p.LEAN_CROWD_SHARE : 0.1);
+      crowdPull = clamp(crowdTorque, -crowdCap, crowdCap);
+    }
+    var externalTorque = objectTorque + crowdPull;
     var springTorque = -p.SPRING_K * world.theta;
     var dampingTorque = -p.DAMPING_C * world.omega;
-    var netTorque = externalTorque + springTorque + dampingTorque;
+    var leanTorque = world.leanTorque || 0;
+    var netTorque = externalTorque + leanTorque + springTorque + dampingTorque;
     var angularAccel = netTorque / p.INERTIA;
 
     return {
@@ -670,6 +687,9 @@
     world.friction = 0;
     world.softResetCount += 1;
     world.lastSoftResetSide = direction;
+    // The next round's lean builds from zero toward the other side
+    world.leanTorque = 0;
+    world.leanDir = -direction;
 
     world.softReset = {
       active: true,
@@ -956,6 +976,31 @@
     }
   }
 
+  // Arcade lean: a torque that builds steadily from zero so that, with no
+  // drops, the beam tips about world.leanSeconds after a round starts. Under a
+  // ramping torque the beam lags by DAMPING_C / SPRING_K seconds, so the ramp
+  // is that much steeper. It then swings between +/- LEAN_CAP_FRACTION of the
+  // tipping torque, so countering weights need a rethink now and then.
+  function stepLean(world, dt) {
+    var p = world.params;
+    if (!(world.leanSeconds > 0) || world.noFail) {
+      world.leanTorque = 0;
+      return;
+    }
+    var tipTorque = p.SPRING_K * p.TIPPING_POINT_RAD;
+    var lag = p.SPRING_K > 0 ? p.DAMPING_C / p.SPRING_K : 0;
+    var rate = tipTorque / Math.max(world.leanSeconds - lag, 1);
+    var cap = tipTorque * (p.LEAN_CAP_FRACTION > 1 ? p.LEAN_CAP_FRACTION : 1.5);
+    var dir = world.leanDir < 0 ? -1 : 1;
+    var lean = (world.leanTorque || 0) + dir * rate * dt;
+    if (Math.abs(lean) >= cap) {
+      lean = lean > 0 ? cap : -cap;
+      dir = -dir;
+    }
+    world.leanTorque = lean;
+    world.leanDir = dir;
+  }
+
   function stepSingle(world, dt, crowd) {
     var p = world.params;
     var prevZone = world.zone;
@@ -969,6 +1014,7 @@
     } else {
       // 1. Update falling drops & landing onto current tilted beam
       stepActiveObjects(world, dt);
+      stepLean(world, dt);
 
       // 2. Compute torque and integrate rotational kinematics (symplectic Euler)
       var torque = computeTorque(world, crowd);

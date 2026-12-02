@@ -989,6 +989,8 @@
       params.DAMPING_C = typeof t.dampingC === 'number' ? t.dampingC : base.DAMPING_C;
       params.TIPPING_POINT_DEG = tippingDeg;
       params.TIPPING_POINT_RAD = tippingDeg * Math.PI / 180;
+      // Without drops the beam tips after about levelSeconds (0 = no lean)
+      state.physics.leanSeconds = typeof t.levelSeconds === 'number' ? t.levelSeconds : 0;
     }
 
     // The world shares the crowd's figures array, so the renderer draws the
