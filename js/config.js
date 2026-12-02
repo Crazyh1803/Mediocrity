@@ -459,8 +459,12 @@
     }
   };
 
+  // Side tags for the activity lists in js/data.js
+  var SIDES = { WORK: 'work', FUN: 'fun' };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
+    SIDES: SIDES,
     ZEN: ZEN,
     ARCADE: ARCADE,
     AUDIO: AUDIO,
