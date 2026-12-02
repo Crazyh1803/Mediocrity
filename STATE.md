@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection and Arcade difficulty selection. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. All 152 automated tests pass. Desktop and portrait browser checks remain unverified.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection and Arcade difficulty selection. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. All 153 automated tests pass. Desktop and portrait browser checks remain unverified.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
@@ -11,7 +11,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Deterministic 2D seesaw physics (`js/physics.js`): normalized beam `[-1, 1]`, torque simulation with tuned heavy oiled-wood damping (`zeta ~= 0.89`), 3 Everyday Desk tiers (`1.5`, `3.5`, `6.5`), falling drops, zone detection (`4.5 deg` / `18 deg`), Golden Mean playtime clock, and 2-phase Soft Reset.
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
 - Desktop & touch drop controls (`js/input.js`): horizontal mouse hover ghost preview + alignment guide, Left-Click drop, mouse wheel & `1`/`2`/`3` weight-tier switching, mobile touch-and-drag with lift-to-drop isolated from HUD dock taps, and `240 ms` drop debouncing.
-- Screen manager & opening title menu (`js/main.js`, `js/renderer.js`, `js/hud.js`, `js/input.js`, `index.html`): opens on `title` with Zen Mode, Arcade, Settings, Credits (copy from `notes/menu_copy.md`), mouse/touch/keyboard (arrows + Enter) navigation, Back button on every non-title screen, and game loop running only after `startMode()`.
+- Screen manager & opening title menu (`js/main.js`, `js/renderer.js`, `js/hud.js`, `js/input.js`, `index.html`): opens on `title` with Zen Mode, Arcade, Settings, and Credits (copy from `notes/menu_copy.md`). Menus support mouse, touch, and keyboard, with Back on every non-title screen. Credits shows a thank-you, two external links that open in new tabs, and a helper credits placeholder. The game loop runs only after `startMode()`.
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
@@ -25,7 +25,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Settings and Credits are placeholders awaiting audio settings and credits links.
+- Settings volume controls use stepped buttons and still need a browser check for persistence.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
 
@@ -42,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #220 Plan 213, step 7: Credits screen: codex, done; js/hud.js, js/main.js, js/renderer.js +1 more
 - #219 Plan 213, step 6: Settings screen and track rotation: claude_code, done; js/main.js, js/music.js, js/sound.js
 - #218 Plan 213, step 5: Arcade mode difficulty select: codex, done; .ai/plans/arcade-difficulty.md, js/config.js, js/crowd.js +2 more
 - #217 Plan 213, step 4: Zen Mode with theme select: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
@@ -49,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #215 Plan 213, step 2: Add third song to rotation: claude_code, done; js/songs.js
 - #214 Plan 213, step 1: Menu copy draft: ollama, done; notes/menu_copy.md
 - #213 Plan: Add an opening screen menu and the features behind each choi: claude_code, done
-- #212 Follow-up: First song introduction: claude_code, done; decisions.md, js/songs.js, tests/music.test.js

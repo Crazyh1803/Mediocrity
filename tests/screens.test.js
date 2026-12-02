@@ -110,6 +110,7 @@ function bootUI(options) {
   const withPointerEvents = opts.pointerEvents !== false;
   const winListeners = {};
   const drawnText = [];
+  const openedLinks = [];
   const frames = [];
   let nextRafId = 1;
   let canceledRafIds = [];
@@ -179,6 +180,7 @@ function bootUI(options) {
     devicePixelRatio: 1,
     performance: { now: () => Date.now() },
     getComputedStyle: () => ({ paddingTop: '0px', paddingRight: '0px', paddingBottom: '0px', paddingLeft: '0px' }),
+    open(...args) { openedLinks.push(args); },
     addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
     removeEventListener(type, fn) {
       if (!winListeners[type]) return;
@@ -247,6 +249,7 @@ function bootUI(options) {
     hudRoot,
     screenRoot,
     drawnText,
+    openedLinks,
     clearDrawnText,
     frames,
     canceledRafIds,
@@ -285,7 +288,7 @@ test('boots onto title screen without starting the game loop, using copy from no
   assert.ok(!texts.includes(copy.back), 'title screen must not render a Back button');
 });
 
-test('mouse clicks navigate from title to every placeholder screen and Back to title', () => {
+test('mouse clicks navigate from title to every menu screen and Back to title', () => {
   const copy = parseMenuCopy();
   const ui = bootUI();
 
@@ -293,7 +296,7 @@ test('mouse clicks navigate from title to every placeholder screen and Back to t
     { id: 'zen', title: copy.title_zen, desc: copy.desc_zen },
     { id: 'arcade', title: copy.title_arcade, desc: copy.desc_arcade },
     { id: 'settings', title: copy.title_settings, desc: copy.desc_settings },
-    { id: 'credits', title: copy.title_credits, desc: copy.desc_credits }
+    { id: 'credits', title: copy.title_credits, desc: copy.credits_thanks }
   ];
 
   for (const target of targets) {
@@ -320,6 +323,38 @@ test('mouse clicks navigate from title to every placeholder screen and Back to t
     assert.equal(ui.screens.getCurrent(), 'title');
     assert.equal(ui.screens.canGoBack(), false);
   }
+});
+
+test('credits display the helper placeholder and open both links with noopener', () => {
+  const copy = parseMenuCopy();
+  const ui = bootUI({ width: 360, height: 640 });
+  ui.screens.go('credits');
+
+  const items = ui.Mediocrity.HUD.getScreenLayout().items;
+  const helper = ui.drawnText.find((entry) => entry.text === copy.credits_helpers);
+  assert.ok(helper && helper.y > items[1].y + items[1].h, 'helper credits appear below the links');
+
+  const links = [
+    ['credits-site', copy.credits_site, 'https://appsbydan.com'],
+    ['credits-donate', copy.credits_donate, 'https://buymeacoffee.com/appsbydan']
+  ];
+  links.forEach(([id, label, href], index) => {
+    const anchor = ui.screenRoot.children.find((el) => el.getAttribute('data-screen-button') === id);
+    assert.equal(anchor.tagName, 'A');
+    assert.equal(anchor.getAttribute('aria-label'), label);
+    assert.equal(anchor.getAttribute('href'), href);
+    assert.equal(anchor.getAttribute('target'), '_blank');
+    assert.equal(anchor.getAttribute('rel'), 'noopener');
+    assert.ok(ui.drawnText.some((entry) => entry.text === label));
+    assert.equal(anchor.dispatch('click').defaultPrevented, false, 'anchor clicks use native navigation');
+    assert.equal(ui.openedLinks.length, index, 'anchor clicks do not use the fallback');
+    const enter = ui.dispatchWindow('keydown', { key: 'Enter', target: anchor });
+    assert.equal(enter.defaultPrevented, false, 'focused anchors use native Enter activation');
+    assert.equal(ui.openedLinks.length, index, 'native Enter does not use the fallback');
+    assert.equal(ui.screens.activateButton(index), true);
+    assert.deepEqual(ui.openedLinks[index], [href, '_blank', 'noopener']);
+  });
+  assert.equal(ui.screens.getCurrent(), 'credits');
 });
 
 test('keyboard arrows and Enter navigate title menu to each screen and back without double-firing', () => {
@@ -365,7 +400,8 @@ test('keyboard arrows and Enter navigate title menu to each screen and back with
   ui.dispatchWindow('keydown', { key: 'Enter' });
   assert.equal(ui.screens.getCurrent(), 'credits');
 
-  // Enter on Back -> returns to title
+  // ArrowUp wraps past the links to Back, then Enter returns to title.
+  ui.dispatchWindow('keydown', { key: 'ArrowUp' });
   ui.dispatchWindow('keydown', { key: 'Enter' });
   assert.equal(ui.screens.getCurrent(), 'title');
 });

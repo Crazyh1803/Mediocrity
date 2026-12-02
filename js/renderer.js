@@ -2420,7 +2420,7 @@
       return { title: c.title_settings, description: c.desc_settings, note: '' };
     }
     if (screen === 'credits') {
-      return { title: c.title_credits, description: c.desc_credits, note: c.credits_thanks };
+      return { title: c.title_credits, description: c.credits_thanks, helpers: c.credits_helpers };
     }
     return { title: 'Mediocrity', description: '', note: '' };
   }
@@ -2506,7 +2506,11 @@
       if (optionIndices.length > 0) {
         var innerPad = Math.max(18, Math.round(24 * s));
         var optTop = panelY + Math.round(clamp(108 * s, 84, 128));
-        var optAvail = Math.max(80, (panelY + panelH - innerPad) - optTop);
+        var footerSpace = screen === 'credits' ? Math.max(22, Math.round(26 * s)) : 0;
+        if (footerSpace) {
+          optTop += 8;
+        }
+        var optAvail = Math.max(80, panelY + panelH - innerPad - footerSpace - optTop);
         var optGap = clamp(Math.round(10 * s), 8, 14);
         var optCount = optionIndices.length;
         var optH = clamp(Math.floor((optAvail - optGap * (optCount - 1)) / optCount), 44, 68);
@@ -2790,7 +2794,11 @@
         );
       }
 
-      if (!hasOptionCards && copy.note) {
+      if (copy.helpers) {
+        ctx.fillStyle = palette.walnutMid || palette.charcoal;
+        ctx.font = descPx + 'px ' + MENU_SERIF;
+        ctx.fillText(copy.helpers, cx, panel.y + panel.h - Math.max(16, Math.round(20 * s)), maxW);
+      } else if (!hasOptionCards && copy.note) {
         ctx.fillStyle = palette.ink;
         ctx.globalAlpha = 0.72;
         ctx.font = Math.round(clamp(16 * s, 13, 19)) + 'px ' + MENU_SERIF;

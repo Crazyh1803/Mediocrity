@@ -694,7 +694,12 @@
       credits: {
         id: SCREENS.CREDITS,
         getButtons: function () {
-          return [createBackButton()];
+          var c = getMenuCopy();
+          return [
+            { id: 'credits-site', label: c.credits_site, href: 'https://appsbydan.com' },
+            { id: 'credits-donate', label: c.credits_donate, href: 'https://buymeacoffee.com/appsbydan' },
+            createBackButton()
+          ];
         }
       },
       game: {
@@ -877,6 +882,10 @@
           return false;
         }
         state.menuFocusIndex = idx;
+        if (btn.href) {
+          window.open(btn.href, '_blank', 'noopener');
+          return true;
+        }
         if (typeof btn.onSelect === 'function') {
           btn.onSelect(app, btn);
           return true;

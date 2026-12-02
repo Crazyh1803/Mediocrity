@@ -810,7 +810,7 @@
     function rebuildScreenDom(force) {
       var screen = appState.screen || 'game';
       var buttons = getScreenButtons();
-      var key = screen + ':' + buttons.map(function (b) { return b.id + '|' + b.label; }).join(',');
+      var key = screen + ':' + buttons.map(function (b) { return [b.id, b.label, b.href].join('|'); }).join(',');
       setGameplayDomVisible(!appState.screen || screen === 'game');
 
       if (!force && key === lastScreenKey) {
@@ -823,8 +823,20 @@
 
       if (screenRoot && doc) {
         buttons.forEach(function (btn, index) {
-          var el = doc.createElement('button');
-          el.type = 'button';
+          var el = doc.createElement(btn.href ? 'a' : 'button');
+          if (btn.href) {
+            el.setAttribute('href', btn.href);
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener');
+            el.setAttribute('data-interactive', 'true');
+          } else {
+            el.type = 'button';
+            el.addEventListener('click', function () {
+              if (app && app.screens && typeof app.screens.activateButton === 'function') {
+                app.screens.activateButton(index);
+              }
+            });
+          }
           el.className = 'hud-button';
           el.setAttribute('data-screen-button', btn.id || String(index));
           if (btn.action) {
@@ -836,11 +848,6 @@
           var ariaLabel = btn.description ? (btn.label + ' — ' + btn.description) : (btn.label || '');
           el.setAttribute('aria-label', ariaLabel);
 
-          el.addEventListener('click', function () {
-            if (app && app.screens && typeof app.screens.activateButton === 'function') {
-              app.screens.activateButton(index);
-            }
-          });
           el.addEventListener('pointerenter', function (e) {
             if (e && e.pointerType === 'touch') {
               return;
