@@ -25,7 +25,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). No third song audio stems exist in `assets/audio/`.
+- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). Only two songs exist; no third song's stems are in `assets/audio/`.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
 
@@ -42,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #222 Plan 213, step 9: Update project docs: claude_code, done; decisions.md
 - #221 Plan 213, step 8: Tests for menu, modes and settings: gemini, done; tests/music.test.js, tests/physics.test.js, tests/screens.test.js
 - #220 Plan 213, step 7: Credits screen: codex, done; js/hud.js, js/main.js, js/renderer.js +1 more
 - #219 Plan 213, step 6: Settings screen and track rotation: claude_code, done; js/main.js, js/music.js, js/sound.js
@@ -49,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #217 Plan 213, step 4: Zen Mode with theme select: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
 - #216 Plan 213, step 3: Title screen and back navigation: gemini, done; index.html, js/hud.js, js/input.js +4 more
 - #215 Plan 213, step 2: Add third song to rotation: claude_code, done; js/songs.js
-- #214 Plan 213, step 1: Menu copy draft: ollama, done; notes/menu_copy.md
