@@ -3,7 +3,7 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection, Arcade difficulty selection, Settings, and Credits. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. All 163 automated tests pass (`node --test tests/`), covering screen navigation/Back, Easy/Medium/Hard commuter tuning, Zen no-fail, Settings `localStorage` persistence, track rotation, and both registered songs (`Porch Light Glow`, `Dusty Crate Loop`). Desktop and portrait browser checks remain unverified.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection, Arcade difficulty selection, Settings, and Credits. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. Arcade difficulty now also changes the beam (resident weight, centring, damping, tipping angle); that change and its tests have not been run yet. The last full run passed 163 tests (`node --test tests/`), covering screen navigation/Back, Easy/Medium/Hard commuter tuning, Zen no-fail, Settings `localStorage` persistence, track rotation, and both registered songs (`Porch Light Glow`, `Dusty Crate Loop`). Desktop and portrait browser checks remain unverified.
 
 ## Works
 - Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
@@ -15,7 +15,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
-- Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
+- Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Each step up also makes residents heavier (0.15 / 0.3 / 0.5), weakens the beam's centring pull and damping, and lowers the tipping angle (18 / 16 / 14 deg), all in the `Config.ARCADE` table. Zen resets to the default `Config.PHYSICS` beam and resident weight. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
 - Residents stroll, talk in groups, pose, flow through yoga, sit in a butterfly pose to meditate, dance, and spar in pairs. They lean on objects, swim in mugs, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
@@ -42,6 +42,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #224 Follow-up: Plan 213, step 5: Arcade mode difficulty select: claude_code, done; js/config.js, js/crowd.js, js/main.js +1 more
 - #223 Plan 213, step 10: Independent review: codex, done
 - #222 Plan 213, step 9: Update project docs: claude_code, done; decisions.md
 - #221 Plan 213, step 8: Tests for menu, modes and settings: gemini, done; tests/music.test.js, tests/physics.test.js, tests/screens.test.js
@@ -49,4 +50,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #219 Plan 213, step 6: Settings screen and track rotation: claude_code, done; js/main.js, js/music.js, js/sound.js
 - #218 Plan 213, step 5: Arcade mode difficulty select: codex, done; .ai/plans/arcade-difficulty.md, js/config.js, js/crowd.js +2 more
 - #217 Plan 213, step 4: Zen Mode with theme select: claude_code, done; js/config.js, js/crowd.js, js/main.js +2 more
-- #216 Plan 213, step 3: Title screen and back navigation: gemini, done; index.html, js/hud.js, js/input.js +4 more

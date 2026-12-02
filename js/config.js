@@ -400,7 +400,13 @@
     SPEED_SCALE: 0.6 // Residents walk this fraction of normal pace
   };
 
-  // Arcade crowd tuning, in menu order. Start counts are mirrored on the beam.
+  // Arcade tuning, in menu order. Crowd keys set the commuter count and pace;
+  // the beam keys make each step up need more attention:
+  //   residentMass - weight of each resident (CROWD_MASS barely moves the beam)
+  //   springK      - self-centring pull of the beam (lower drifts further)
+  //   dampingC     - how quickly swings die out (lower swings more)
+  //   tippingDeg   - tilt that triggers the soft reset (lower is less forgiving;
+  //                  keep <= TIPPING_POINT_DEG so the plank end stays above GROUND_Y)
   var ARCADE = {
     easy: {
       sizePerSide: 2,
@@ -408,7 +414,11 @@
       maxFigures: 7,
       waveIntervalScale: 1.5,
       waveSizeMax: 2,
-      speedScale: 0.8
+      speedScale: 0.8,
+      residentMass: CROWD_MASS,
+      springK: 6.0,
+      dampingC: 14.0,
+      tippingDeg: TIPPING_POINT_DEG
     },
     medium: {
       sizePerSide: CROWD.SIZE_PER_SIDE,
@@ -416,7 +426,11 @@
       maxFigures: CROWD.MAX_FIGURES,
       waveIntervalScale: 1,
       waveSizeMax: CROWD.WAVE_SIZE_MAX,
-      speedScale: 1
+      speedScale: 1,
+      residentMass: 0.3,
+      springK: 4.8,
+      dampingC: 11.0,
+      tippingDeg: 16.0
     },
     hard: {
       sizePerSide: 4,
@@ -424,7 +438,11 @@
       maxFigures: 12,
       waveIntervalScale: 0.7,
       waveSizeMax: 4,
-      speedScale: 1.2
+      speedScale: 1.2,
+      residentMass: 0.5,
+      springK: 4.0,
+      dampingC: 8.5,
+      tippingDeg: 14.0
     }
   };
 

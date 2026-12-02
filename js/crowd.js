@@ -301,7 +301,7 @@
       direction: direction,
       speed: isFiniteNumber(opts.speed) ? opts.speed : settings.CASUAL_WALK_SPEED * (crowd.tuning && crowd.tuning.speedScale || 1),
       speedJitter: 1 + (crowd.rng() * 2 - 1) * settings.SPEED_JITTER,
-      mass: settings.SILHOUETTE_MASS,
+      mass: crowd.tuning && isFiniteNumber(crowd.tuning.residentMass) ? crowd.tuning.residentMass : settings.SILHOUETTE_MASS,
       state: opts.state || STATES.WALKING,
       alpha: isFiniteNumber(opts.alpha) ? opts.alpha : 1
     };
@@ -1093,7 +1093,11 @@
     if (!isFiniteNumber(item.mass)) {
       return false;
     }
-    var limit = physics.TIPPING_POINT_RAD * Config.CROWD.CARRY_SAFE_FRACTION * physics.SPRING_K;
+    // Arcade difficulty may change the beam's pull and tipping angle
+    var tune = crowd.tuning || {};
+    var tippingRad = isFiniteNumber(tune.tippingDeg) ? tune.tippingDeg * Math.PI / 180 : physics.TIPPING_POINT_RAD;
+    var springK = isFiniteNumber(tune.springK) ? tune.springK : physics.SPRING_K;
+    var limit = tippingRad * Config.CROWD.CARRY_SAFE_FRACTION * springK;
     var base = 0;
     objects.forEach(function (other) {
       if (other.id !== item.id && isFiniteNumber(other.mass)) {

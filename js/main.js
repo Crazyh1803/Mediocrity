@@ -975,6 +975,22 @@
         : Config.ARCADE.medium;
     }
 
+    // Arcade difficulty sets the beam's pull, damping and tipping angle; any
+    // other mode goes back to the Config.PHYSICS values
+    function applyBeamTuning(tuning) {
+      if (!state.physics || !state.physics.params) {
+        return;
+      }
+      var params = state.physics.params;
+      var base = Config.PHYSICS;
+      var t = tuning || {};
+      var tippingDeg = typeof t.tippingDeg === 'number' ? t.tippingDeg : base.TIPPING_POINT_DEG;
+      params.SPRING_K = typeof t.springK === 'number' ? t.springK : base.SPRING_K;
+      params.DAMPING_C = typeof t.dampingC === 'number' ? t.dampingC : base.DAMPING_C;
+      params.TIPPING_POINT_DEG = tippingDeg;
+      params.TIPPING_POINT_RAD = tippingDeg * Math.PI / 180;
+    }
+
     // The world shares the crowd's figures array, so the renderer draws the
     // silhouettes, a soft reset slides them off, and their weight counts once.
     // A few residents start on each half of the plank; commute waves bring
@@ -1209,6 +1225,7 @@
         state.physics.noFail = Boolean(zen && zen.NO_FAIL);
         state.physics.noFailFraction = zen ? zen.MAX_TILT_FRACTION : 0.9;
       }
+      applyBeamTuning(state.mode === SCREENS.ARCADE ? getArcadeTuning() : null);
       var needsArcadeCrowd = state.mode === SCREENS.ARCADE && state.crowd &&
         state.crowd.tuning !== getArcadeTuning();
       if (hadSession || zen || needsArcadeCrowd) {

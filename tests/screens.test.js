@@ -557,6 +557,10 @@ test('Arcade menu uses the specified copy and starts each difficulty with its co
     assert.ok(crowd.timeToNextWave >= Config.CROWD.WAVE_INTERVAL_MIN_SEC * tuning.waveIntervalScale);
     assert.ok(crowd.timeToNextWave <= Config.CROWD.WAVE_INTERVAL_MAX_SEC * tuning.waveIntervalScale);
     assert.ok(crowd.figures.every((figure) => figure.speed === Config.CROWD.CASUAL_WALK_SPEED * tuning.speedScale));
+    assert.ok(crowd.figures.every((figure) => figure.mass === tuning.residentMass));
+    assert.equal(physics.params.SPRING_K, tuning.springK);
+    assert.equal(physics.params.DAMPING_C, tuning.dampingC);
+    assert.ok(Math.abs(physics.params.TIPPING_POINT_RAD - tuning.tippingDeg * Math.PI / 180) < 1e-12);
 
     physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
     ui.app.stepOnce();
@@ -571,6 +575,11 @@ test('Arcade menu uses the specified copy and starts each difficulty with its co
   button('theme-everyday_desk').click();
   assert.equal(ui.state.crowd.figures.length, 2 * Config.CROWD.SIZE_PER_SIDE);
   const { physics } = ui.state;
+  // Zen goes back to the default beam and resident weight after Arcade
+  assert.equal(physics.params.SPRING_K, Config.PHYSICS.SPRING_K);
+  assert.equal(physics.params.DAMPING_C, Config.PHYSICS.DAMPING_C);
+  assert.equal(physics.params.TIPPING_POINT_RAD, Config.PHYSICS.TIPPING_POINT_RAD);
+  assert.ok(ui.state.crowd.figures.every((figure) => figure.mass === Config.CROWD.SILHOUETTE_MASS));
   const resetCount = physics.softResetCount;
   physics.theta = physics.params.TIPPING_POINT_RAD + 0.05;
   ui.app.stepOnce();
@@ -758,7 +767,11 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     maxFigures: 7,
     waveIntervalScale: 1.5,
     waveSizeMax: 2,
-    speedScale: 0.8
+    speedScale: 0.8,
+    residentMass: Config.PHYSICS.CROWD_MASS,
+    springK: 6.0,
+    dampingC: 14.0,
+    tippingDeg: Config.PHYSICS.TIPPING_POINT_DEG
   });
   assert.deepEqual(plain(ARCADE.medium), {
     sizePerSide: CROWD.SIZE_PER_SIDE,
@@ -766,7 +779,11 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     maxFigures: CROWD.MAX_FIGURES,
     waveIntervalScale: 1,
     waveSizeMax: CROWD.WAVE_SIZE_MAX,
-    speedScale: 1
+    speedScale: 1,
+    residentMass: 0.3,
+    springK: 4.8,
+    dampingC: 11.0,
+    tippingDeg: 16.0
   });
   assert.deepEqual(plain(ARCADE.hard), {
     sizePerSide: 4,
@@ -774,8 +791,17 @@ test('Easy, Medium and Hard commuter table defines exact progression and governs
     maxFigures: 12,
     waveIntervalScale: 0.7,
     waveSizeMax: 4,
-    speedScale: 1.2
+    speedScale: 1.2,
+    residentMass: 0.5,
+    springK: 4.0,
+    dampingC: 8.5,
+    tippingDeg: 14.0
   });
+  // Beam attention: heavier residents, weaker centring, less damping, earlier tip
+  assert.ok(ARCADE.easy.residentMass < ARCADE.medium.residentMass && ARCADE.medium.residentMass < ARCADE.hard.residentMass);
+  assert.ok(ARCADE.easy.springK > ARCADE.medium.springK && ARCADE.medium.springK > ARCADE.hard.springK);
+  assert.ok(ARCADE.easy.dampingC > ARCADE.medium.dampingC && ARCADE.medium.dampingC > ARCADE.hard.dampingC);
+  assert.ok(ARCADE.easy.tippingDeg > ARCADE.medium.tippingDeg && ARCADE.medium.tippingDeg > ARCADE.hard.tippingDeg);
 
   // Strict difficulty progression: Easy < Medium < Hard for counts/speed, inverse for wave interval
   assert.ok(ARCADE.easy.sizePerSide < ARCADE.medium.sizePerSide && ARCADE.medium.sizePerSide < ARCADE.hard.sizePerSide);
