@@ -20,8 +20,90 @@
   var RAD_TO_DEG = 180 / Math.PI;
   var GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'keydown'];
 
+  var STORAGE_KEY = 'mediocrity.settings';
+  var settings = { musicVolume: 1, sfxVolume: 1, excluded: [] };
+  var musicVolume = 1;
+
+  function clamp01(v) {
+    return typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+  }
+
+  function loadSettings() {
+    try {
+      var raw = root.localStorage && root.localStorage.getItem(STORAGE_KEY);
+      var data = raw ? JSON.parse(raw) : null;
+      if (data && typeof data === 'object') {
+        settings.musicVolume = clamp01(data.musicVolume);
+        settings.sfxVolume = clamp01(data.sfxVolume);
+        settings.excluded = Array.isArray(data.excluded)
+          ? data.excluded.filter(function (id) { return typeof id === 'string'; })
+          : [];
+      }
+    } catch (err) { /* unreadable settings: keep defaults */ }
+  }
+
+  function saveSettings() {
+    try {
+      if (root.localStorage) {
+        root.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      }
+    } catch (err) { /* storage blocked: settings last for this session only */ }
+  }
+
+  function applySettings() {
+    musicVolume = settings.musicVolume;
+    if (Mediocrity.Audio && typeof Mediocrity.Audio.setVolume === 'function') {
+      Mediocrity.Audio.setVolume(settings.sfxVolume);
+    }
+  }
+
+  function isTrackEnabled(id) {
+    return settings.excluded.indexOf(id) < 0;
+  }
+
+  // Songs in rotation; if the player excluded them all, every song stays in
+  function rotation() {
+    var all = (Mediocrity.Songs && Mediocrity.Songs.list) || [];
+    var on = all.filter(function (s) { return isTrackEnabled(s.id); });
+    return on.length ? on : all;
+  }
+
+  Mediocrity.Settings = {
+    get: function () {
+      return {
+        musicVolume: settings.musicVolume,
+        sfxVolume: settings.sfxVolume,
+        excluded: settings.excluded.slice()
+      };
+    },
+    setMusicVolume: function (v) {
+      settings.musicVolume = clamp01(v);
+      applySettings();
+      saveSettings();
+    },
+    setSfxVolume: function (v) {
+      settings.sfxVolume = clamp01(v);
+      applySettings();
+      saveSettings();
+    },
+    isTrackEnabled: isTrackEnabled,
+    setTrackEnabled: function (id, on) {
+      var i = settings.excluded.indexOf(id);
+      if (on && i >= 0) {
+        settings.excluded.splice(i, 1);
+      } else if (!on && i < 0) {
+        settings.excluded.push(id);
+      }
+      saveSettings();
+    },
+    rotation: rotation
+  };
+
+  loadSettings();
+
   var muted = Boolean(AUDIO.MUTED);
   var unlocked = false;
+  var lastLeaderTime = 0;
   var song = null;
   var stems = []; // { id, spec, el, gain, target }
   var resyncTimer = 0;
@@ -165,12 +247,24 @@
         stem.gain = 0;
       }
       if (stem.el) {
-        var volume = muted ? 0 : Math.max(0, Math.min(1, stem.gain * LEVEL));
+        var volume = muted ? 0 : Math.max(0, Math.min(1, stem.gain * LEVEL * musicVolume));
         if (Math.abs(stem.el.volume - volume) > VOLUME_STEP || (volume === 0 && stem.el.volume !== 0)) {
           stem.el.volume = volume;
         }
       }
     });
+
+    // The leader wrapping round means the song finished: move on in rotation
+    var leaderEl = stems[0] && stems[0].el;
+    if (leaderEl && !leaderEl.paused) {
+      var t = leaderEl.currentTime || 0;
+      if (t < lastLeaderTime - 1) {
+        lastLeaderTime = t;
+        next();
+        return;
+      }
+      lastLeaderTime = t;
+    }
 
     resyncTimer += dt;
     if (resyncTimer >= RESYNC_INTERVAL) {
@@ -179,8 +273,24 @@
     }
   }
 
-  function setMuted(next) {
-    muted = Boolean(next);
+  // Picks the song after the current one among those in rotation
+  function next() {
+    var list = rotation();
+    if (!list.length) {
+      return false;
+    }
+    var at = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (song && list[i].id === song.id) {
+        at = i;
+      }
+    }
+    lastLeaderTime = 0;
+    return load(list[(at + 1) % list.length].id);
+  }
+
+  function setMuted(nextMuted) {
+    muted = Boolean(nextMuted);
     if (muted) {
       pauseAll();
     } else {
@@ -207,6 +317,7 @@
     curveGain: curveGain,
     stemGain: stemGain,
     load: load,
+    next: next,
     stop: stop,
     update: update,
     setMuted: setMuted,
@@ -219,5 +330,11 @@
     }
   };
 
-  load(AUDIO.MUSIC_SONG || (Mediocrity.Songs && Mediocrity.Songs.list[0] && Mediocrity.Songs.list[0].id));
+  applySettings();
+  var firstId = AUDIO.MUSIC_SONG || (Mediocrity.Songs && Mediocrity.Songs.list[0] && Mediocrity.Songs.list[0].id);
+  if (!isTrackEnabled(firstId)) {
+    var pool = rotation();
+    firstId = pool.length ? pool[0].id : firstId;
+  }
+  load(firstId);
 })(typeof window !== 'undefined' ? window : globalThis);

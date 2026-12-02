@@ -51,6 +51,7 @@
   var GESTURES = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'keydown'];
 
   var muted = Boolean(Config.AUDIO && Config.AUDIO.MUTED);
+  var sfxVolume = 1;
   var context = null;
   var master = null;
   var noiseBuffer = null;
@@ -65,7 +66,7 @@
       if (!context) {
         context = new AudioContextClass();
         master = context.createGain();
-        master.gain.value = muted ? 0 : MASTER_LEVEL;
+        master.gain.value = muted ? 0 : MASTER_LEVEL * sfxVolume;
         master.connect(context.destination);
 
         noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
@@ -139,10 +140,18 @@
   function setMuted(next) {
     muted = Boolean(next);
     if (master) {
-      master.gain.value = muted ? 0 : MASTER_LEVEL;
+      master.gain.value = muted ? 0 : MASTER_LEVEL * sfxVolume;
     }
     if (Mediocrity.Music && typeof Mediocrity.Music.setMuted === 'function') {
       Mediocrity.Music.setMuted(muted);
+    }
+  }
+
+  // Impact volume 0..1, from the Settings screen
+  function setVolume(v) {
+    sfxVolume = typeof v === 'number' && isFinite(v) ? Math.max(0, Math.min(1, v)) : 1;
+    if (master && !muted) {
+      master.gain.value = MASTER_LEVEL * sfxVolume;
     }
   }
 
@@ -155,6 +164,7 @@
   Mediocrity.Audio = {
     MATERIALS: MATERIALS,
     playImpact: playImpact,
-    setMuted: setMuted
+    setMuted: setMuted,
+    setVolume: setVolume
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -640,8 +640,55 @@
       },
       settings: {
         id: SCREENS.SETTINGS,
+        // Volume rows step 0-100% in 10s (wrapping); track rows toggle rotation
         getButtons: function () {
-          return [createBackButton()];
+          var c = getMenuCopy();
+          var S = Mediocrity.Settings;
+          if (!S) {
+            return [createBackButton()];
+          }
+          var cur = S.get();
+          function pct(v) { return Math.round(v * 100) + '%'; }
+          function stepped(v) { return (Math.round(v * 10) + 1) % 11 / 10; }
+          function refresh() {
+            syncScreenState(state.menuFocusIndex);
+            if (!state.running) {
+              render(0);
+            }
+          }
+          var buttons = [
+            {
+              id: 'music-volume',
+              label: c.music_volume + ': ' + pct(cur.musicVolume),
+              onSelect: function () { S.setMusicVolume(stepped(S.get().musicVolume)); refresh(); }
+            },
+            {
+              id: 'sfx-volume',
+              label: c.sfx_volume + ': ' + pct(cur.sfxVolume),
+              onSelect: function () { S.setSfxVolume(stepped(S.get().sfxVolume)); refresh(); }
+            }
+          ];
+          ((Mediocrity.Songs && Mediocrity.Songs.list) || []).forEach(function (song) {
+            var on = S.isTrackEnabled(song.id);
+            buttons.push({
+              id: 'track-' + song.id,
+              label: song.title,
+              description: c.tracks + ': ' + (on ? c.in_rotation : '-'),
+              onSelect: function () {
+                var inRotation = (Mediocrity.Songs.list || []).filter(function (s) {
+                  return S.isTrackEnabled(s.id);
+                });
+                // Keep at least one song in rotation
+                if (on && inRotation.length <= 1) {
+                  return;
+                }
+                S.setTrackEnabled(song.id, !on);
+                refresh();
+              }
+            });
+          });
+          buttons.push(createBackButton());
+          return buttons;
         }
       },
       credits: {
@@ -1157,6 +1204,13 @@
         state.crowd.tuning !== getArcadeTuning();
       if (hadSession || zen || needsArcadeCrowd) {
         restart();
+      }
+      // A song the player excluded in Settings gives way to the next in rotation
+      if (Mediocrity.Music && Mediocrity.Settings) {
+        var playing = Mediocrity.Music.currentSong();
+        if (playing && !Mediocrity.Settings.isTrackEnabled(playing)) {
+          Mediocrity.Music.next();
+        }
       }
       if (state.screen !== SCREENS.GAME) {
         screens.go(SCREENS.GAME);
