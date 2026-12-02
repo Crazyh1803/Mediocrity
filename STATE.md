@@ -20,7 +20,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
-- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md). Porch Light Glow thins the drums (left) or bass (right) near the Golden Mean edge and cuts them completely once the edge is crossed; the melody always plays. Mute pauses it. User heard the first mix; the revised mix and `tests/music.test.js` have not been run (node was blocked).
+- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md). Porch Light Glow thins the drums and bass together near the Golden Mean edge on either side and cuts both completely once the edge is crossed; the melody always plays. Mute pauses it. User approved the run-211 drop-out behaviour; the run-212 mix (both stems on both sides) and `tests/music.test.js` have not been run (node was blocked).
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
@@ -40,6 +40,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #212 Follow-up: First song introduction: claude_code, done; decisions.md, js/songs.js, tests/music.test.js
 - #211 Follow-up: First song introduction: claude_code, done; decisions.md, js/config.js, js/music.js +2 more
 - #210 First song introduction: claude_code, done; decisions.md, index.html, js/config.js +5 more
 - #208 Follow-up: Crowd Rules: codex, done; js/config.js, js/crowd.js, js/main.js +2 more
@@ -47,4 +48,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) is written. Milestone 2
 - #206 Crowd Rules: claude_code, done; decisions.md, js/config.js, js/crowd.js +6 more
 - #205 Follow-up: Living Crowd Question: claude_code, done
 - #204 Living Crowd Question: claude_code, done; decisions.md, js/config.js, js/crowd.js +2 more
-- #203 Plan 196, step 7: Independent review: codex, done

@@ -105,26 +105,28 @@ test('every stem of every song is at full gain at level', () => {
   }
 });
 
-test('Porch Light Glow: drums thin then cut at the Golden Mean edge on the left, bass on the right', () => {
+test('Porch Light Glow: drums and bass thin then cut at the Golden Mean edge on both sides', () => {
   const { game } = boot();
   const edge = game.Config.PHYSICS.GOLDEN_MEAN_DEG;
   const [other, bass, drums] = ['other', 'bass', 'drums'].map((id) =>
     game.Songs.byId('porch-light-glow').stems.find((s) => s.id === id));
   const gain = (stem, deg) => game.Music.stemGain(stem, deg * DEG);
 
-  // Slight fade inside the zone, nothing past the line
-  assert.ok(gain(drums, -(edge - 0.3)) < 0.8 && gain(drums, -(edge - 0.3)) > 0.5);
-  assert.equal(gain(drums, -(edge + 0.1)), 0);
-  assert.equal(gain(bass, edge + 0.1), 0);
-  assert.ok(gain(bass, edge - 0.3) < 0.8 && gain(bass, edge - 0.3) > 0.5);
-  // The other side keeps them, and the melody stays everywhere
-  assert.equal(gain(drums, 20), 1);
-  assert.equal(gain(bass, -20), 1);
+  for (const stem of [drums, bass]) {
+    for (const sign of [-1, 1]) {
+      // Slight fade inside the zone, nothing past the line
+      const near = gain(stem, sign * (edge - 0.3));
+      assert.ok(near < 0.8 && near > 0.5, stem.id + ' near edge: ' + near);
+      assert.equal(gain(stem, sign * (edge + 0.1)), 0, stem.id + ' past edge');
+      assert.equal(gain(stem, sign * 20), 0, stem.id + ' far out');
+    }
+  }
+  // The melody stays everywhere
   assert.equal(gain(other, 20), 1);
   assert.equal(gain(other, -20), 1);
 });
 
-test('Porch Light Glow drops the drums to the left and the bass to the right', () => {
+test('Porch Light Glow drops the drums and bass together on either side', () => {
   const { game, elements, gesture } = boot();
   gesture();
   const level = game.Config.AUDIO.MUSIC_LEVEL;
@@ -132,14 +134,15 @@ test('Porch Light Glow drops the drums to the left and the bass to the right', (
   // A drop-out is fast: a second past the line is silent
   settle(game.Music, -6 * DEG, 1);
   let mix = game.Music.getMix();
-  assert.equal(mix.drums, 0, 'drums out: ' + mix.drums);
+  assert.equal(mix.drums, 0, 'drums out left: ' + mix.drums);
+  assert.equal(mix.bass, 0, 'bass out left: ' + mix.bass);
   assert.ok(mix.other > 0.98, 'melody stays: ' + mix.other);
-  assert.ok(mix.bass > 0.98, 'bass stays: ' + mix.bass);
 
-  settle(game.Music, 6 * DEG, 6);
+  settle(game.Music, 0, 6);
+  settle(game.Music, 6 * DEG, 1);
   mix = game.Music.getMix();
-  assert.equal(mix.bass, 0, 'bass out: ' + mix.bass);
-  assert.ok(mix.drums > 0.98, 'drums stay: ' + mix.drums);
+  assert.equal(mix.drums, 0, 'drums out right: ' + mix.drums);
+  assert.equal(mix.bass, 0, 'bass out right: ' + mix.bass);
   assert.ok(mix.other > 0.98, 'melody stays: ' + mix.other);
 
   settle(game.Music, 0, 6);

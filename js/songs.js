@@ -40,16 +40,16 @@
         {
           id: 'bass',
           src: DIR + 'Porch Light Glow (Gritty Vinyl)_bass.m4a',
-          // The overachievers lose the bass
-          slackers: FULL,
+          // Drums and bass drop out together on either side
+          slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         },
         {
           id: 'drums',
           src: DIR + 'Porch Light Glow (Gritty Vinyl)_drums.m4a',
-          // The slackers lose the beat
+          // Drums and bass drop out together on either side
           slackers: CUT_AT_EDGE,
-          overachievers: FULL
+          overachievers: CUT_AT_EDGE
         }
       ]
     }
