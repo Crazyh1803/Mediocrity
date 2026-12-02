@@ -1,5 +1,10 @@
 # Decisions
 
+## Plan 232 (Milestone 1): fun/work crowd split and cross-centre dialogue
+- **Sides:** left side is fun activities (`Config.SIDES.FUN`, `'fun'`), right side is work activities (`Config.SIDES.WORK`, `'work'`). Each figure keeps its spawn-side affiliation and activity pose or prop via `Data.pickActivity(side)`.
+- **Dialogue:** nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md`, one speech bubble at a time with cooldowns.
+- **Milestone 1 files changed:** `notes/work_activities.md`, `notes/fun_activities.md`, `notes/stick_dialogue.md`, `js/config.js`, `js/data.js`, `js/crowd.js`, `js/renderer.js`, `tests/sides_dialogue.test.js` (plus `decisions.md`, `STATE.md`).
+
 ## Music: stem songs that follow the beam (first song: Porch Light Glow)
 - **Data:** songs live in `js/songs.js` (`Mediocrity.Songs.list`). Each has an `id`, a `title` and `stems`; each stem has a `src` in `assets/audio/` and a mix curve per side (`slackers` for theta < 0, `overachievers` for theta > 0) as `[degrees, gain]` points, read with linear interpolation; two points at the same degree make a hard cut. Every stem is at full gain at level. To add a song, add its files and one entry; `Config.AUDIO.MUSIC_SONG` picks the song, `Music.load(id)` swaps it.
 - **Porch Light Glow mix (revised run 212):** the drums and bass drop out together on both sides (slackers and overachievers); the melody (`other`) stays on both sides. Each lost stem thins from 1 to 0.65 between half the Golden Mean (2.25 deg) and its edge (4.5 deg), then cuts to 0 once the edge is crossed (`CUT_AT_EDGE` in `songs.js`, tied to `GOLDEN_MEAN_DEG`). Drop-outs use the fast `MUSIC_CUT_SECONDS` (0.1 s); fades and returns use `MUSIC_FADE_SECONDS`.
