@@ -2527,6 +2527,67 @@
     ctx.restore();
   }
 
+  function drawSpeechBubble(ctx, layout, physics, theta, palette, speech) {
+    var figure = speech.speaker;
+    var h = getFigureHeight(layout);
+    var place = getCrowdPlacement(figure, layout, theta, h, physics);
+    var headX = place.x + Math.sin(place.rotation) * h;
+    var headY = place.y - Math.cos(place.rotation) * h;
+    var margin = 8;
+    var padding = 8;
+    var lineHeight = 16;
+    var maxTextWidth = Math.min(224, layout.width - 2 * (margin + padding));
+    if (maxTextWidth <= 0) {
+      return;
+    }
+
+    ctx.save();
+    ctx.font = '13px ' + MENU_UI_FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    var lines = [];
+    var line = '';
+    speech.text.split(' ').forEach(function (word) {
+      var next = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(next).width > maxTextWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    });
+    lines.push(line);
+    var textWidth = Math.max.apply(null, lines.map(function (text) {
+      return ctx.measureText(text).width;
+    }));
+    var width = Math.ceil(Math.min(textWidth, maxTextWidth)) + 2 * padding;
+    var height = lines.length * lineHeight + 2 * padding;
+    var x = clamp(headX - width / 2, margin, layout.width - margin - width);
+    var y = Math.max(margin, headY - height - 14);
+    var bottom = y + height;
+    var tailX = clamp(headX, x + 12, x + width - 12);
+
+    ctx.fillStyle = palette.oatmeal || '#E6DEC8';
+    ctx.strokeStyle = palette.ink;
+    ctx.lineWidth = 1;
+    traceRoundedRect(ctx, x, y, width, height, 7);
+    ctx.fill();
+    ctx.stroke();
+    if (headY > bottom + 5) {
+      ctx.beginPath();
+      ctx.moveTo(tailX - 4, bottom - 0.5);
+      ctx.lineTo(clamp(headX, margin, layout.width - margin), headY - 5);
+      ctx.lineTo(tailX + 4, bottom - 0.5);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = palette.ink;
+    lines.forEach(function (text, i) {
+      ctx.fillText(text, x + padding, y + padding + (i + 0.5) * lineHeight, maxTextWidth);
+    });
+    ctx.restore();
+  }
+
   // One limb of two equal segments, each angled from straight down. Equal angles
   // give a straight limb
   function traceLimb(ctx, x, y, segment, upper, lower) {
@@ -2632,7 +2693,7 @@
   // elapsed (optional): seconds, drives the idle movement and activities.
   // pass (optional): 'back' draws only the figures behind the items, 'front'
   // only those in front of them (see isInFrontOfItems); both by default
-  function drawCrowd(ctx, layout, physics, palette, elapsed, pass) {
+  function drawCrowd(ctx, layout, physics, palette, elapsed, pass, bubbleSpeaker) {
     if (!physics || !physics.crowd || physics.crowd.length === 0) {
       return;
     }
@@ -2693,7 +2754,7 @@
         facing: person.direction < 0 ? -1 : 1,
         motion: motion,
         carrying: carrying,
-        speaking: speaking,
+        speechMark: speaking && person !== bubbleSpeaker,
         seed: seed,
         elapsed: time
       });
@@ -2719,7 +2780,7 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       drawSilhouetteFigure(ctx, h, entry);
-      if (entry.speaking) {
+      if (entry.speechMark) {
         drawSpeechMark(ctx, h, entry.facing, palette);
       }
       ctx.restore();
@@ -2976,7 +3037,7 @@
   var MENU_SERIF = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif';
   var MENU_UI_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-  function drawMenuRoundedRect(ctx, x, y, w, h, r) {
+  function traceRoundedRect(ctx, x, y, w, h, r) {
     var radius = Math.min(r, w * 0.5, h * 0.5);
     ctx.beginPath();
     ctx.moveTo(x + radius, y);
@@ -3162,12 +3223,12 @@
     ctx.save();
 
     // Grounded soft shadow
-    drawMenuRoundedRect(ctx, box.x, box.y + (active ? 4 : 3), box.w, box.h, r);
+    traceRoundedRect(ctx, box.x, box.y + (active ? 4 : 3), box.w, box.h, r);
     ctx.fillStyle = active ? 'rgba(43, 40, 37, 0.24)' : 'rgba(43, 40, 37, 0.14)';
     ctx.fill();
 
     // Card fill with warm amber highlight on active focus/hover
-    drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+    traceRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
     if (active) {
       ctx.save();
       ctx.shadowColor = palette.amber;
@@ -3183,7 +3244,7 @@
     // Left accent stripe when focused or hovered
     if (active) {
       ctx.save();
-      drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+      traceRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
       ctx.clip();
       ctx.fillStyle = palette.amber;
       ctx.fillRect(box.x, box.y, Math.max(6, Math.round(7 * scale)), box.h);
@@ -3191,13 +3252,13 @@
     }
 
     // Hand-drawn ink border
-    drawMenuRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
+    traceRoundedRect(ctx, box.x, box.y, box.w, box.h, r);
     ctx.strokeStyle = palette.ink;
     ctx.lineWidth = active ? ink * 1.15 : ink * 0.85;
     ctx.stroke();
 
     if (focused) {
-      drawMenuRoundedRect(ctx, box.x - 2.5, box.y - 2.5, box.w + 5, box.h + 5, r + 2);
+      traceRoundedRect(ctx, box.x - 2.5, box.y - 2.5, box.w + 5, box.h + 5, r + 2);
       ctx.strokeStyle = palette.amber;
       ctx.lineWidth = Math.max(1.5, 2 * scale);
       ctx.stroke();
@@ -3335,11 +3396,11 @@
       var r = Math.min(16, panel.w * 0.04);
 
       ctx.save();
-      drawMenuRoundedRect(ctx, panel.x, panel.y + 4, panel.w, panel.h, r);
+      traceRoundedRect(ctx, panel.x, panel.y + 4, panel.w, panel.h, r);
       ctx.fillStyle = 'rgba(43, 40, 37, 0.16)';
       ctx.fill();
 
-      drawMenuRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, r);
+      traceRoundedRect(ctx, panel.x, panel.y, panel.w, panel.h, r);
       ctx.fillStyle = 'rgba(243, 237, 224, 0.90)';
       ctx.fill();
       ctx.strokeStyle = palette.ink;
@@ -3461,13 +3522,18 @@
     // 7. Optional drop aim preview, crowd silhouettes, and Everyday Desk items
     drawAimPreview(ctx, layout, safeState, palette);
     drawGroundObjects(ctx, layout, physics, elapsed, palette);
+    var speech = physics && physics.mode !== 'soft_reset' && safeState.crowd && safeState.crowd.speech;
+    var bubbleSpeaker = speech && speech.speaker;
     // Swimmers sit behind their mug's rim; sitters on top of a book in front
-    drawCrowd(ctx, layout, physics, palette, elapsed, 'back');
+    drawCrowd(ctx, layout, physics, palette, elapsed, 'back', bubbleSpeaker);
     drawObjects(ctx, layout, physics, elapsed, palette);
-    drawCrowd(ctx, layout, physics, palette, elapsed, 'front');
+    drawCrowd(ctx, layout, physics, palette, elapsed, 'front', bubbleSpeaker);
 
     // 8. Central glowing dotted/dashed amber Golden Mean bracket (#F4C97A)
     drawGoldenMeanBracket(ctx, layout, elapsed, visualState.goldenGlow, palette);
+    if (speech) {
+      drawSpeechBubble(ctx, layout, physics, theta, palette, speech);
+    }
 
     // 9. Ultra-light unifying analog print grain across the frame
     drawTopGrainPolish(ctx, layout, assets);

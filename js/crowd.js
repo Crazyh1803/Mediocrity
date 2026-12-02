@@ -124,6 +124,25 @@
 
   var EPSILON = 1e-9; // Rounding slack when comparing positions
   var TALK_RANGE = 0.45; // Furthest a talk partner comes from
+  var SPEECH_RANGE = TALK_RANGE;
+  var SPEECH_DURATION_SEC = 3.5;
+  var SPEECH_PAUSE_SEC = 0.6;
+  var SPEECH_COOLDOWN_SEC = 10;
+  // From notes/stick_dialogue.md. Keep the copy in the classic script for file:// play.
+  var SPEECH_LINES = [
+    'Hello, how are you?',
+    "I'm doing great, thanks!",
+    "What's up with the game?",
+    "It's coming along, just need to polish some details.",
+    "Cool, can't wait to see it in action.",
+    "Yeah, let's hope it meets our expectations.",
+    'So, any new music tracks?',
+    "Yeah, we've added a couple more. They're starting to fit the theme well.",
+    "That's awesome! I love the sound of Porch Light Glow.",
+    "Thanks! We're glad you like it.",
+    "What's the plan for the next milestone?",
+    "We're focusing on crowd interactions and refining the physics engine."
+  ];
   var SPAR_RANGE = 0.5; // Furthest a sword-fight partner comes from
   var USE_EDGE_LIMIT = 0.95; // Furthest out a leaner or reader stands
 
@@ -272,6 +291,10 @@
       pending: [], // Wave members not yet on the beam: { delay, pass }
       groups: [], // Talk groups
       nextGroupId: 1,
+      speech: null,
+      speechTime: 0,
+      nextSpeechAt: 0,
+      speechLine: 0,
       items: [], // The items on the plank, as given to the latest update()
       events: [], // Pick-ups and removals from the latest update()
       sinceItem: 0, // Seconds since an item use or a carry last started
@@ -320,7 +343,8 @@
       speedJitter: 1 + (crowd.rng() * 2 - 1) * settings.SPEED_JITTER,
       mass: crowd.tuning && isFiniteNumber(crowd.tuning.residentMass) ? crowd.tuning.residentMass : settings.SILHOUETTE_MASS,
       state: opts.state || STATES.WALKING,
-      alpha: isFiniteNumber(opts.alpha) ? opts.alpha : 1
+      alpha: isFiniteNumber(opts.alpha) ? opts.alpha : 1,
+      nextSpeechAt: 0
     };
     syncSide(figure);
     if (opts.joinSide !== false) {
@@ -1685,6 +1709,73 @@
   // Update
   // ---------------------------------------------------------------------------
 
+  function canSpeakNearby(figure) {
+    return figure.alpha >= 0.5 && figure.state !== STATES.LEAVING &&
+      WEIGHTED_STATES.indexOf(figure.state) !== -1;
+  }
+
+  function updateSpeech(crowd, dt) {
+    crowd.speechTime += dt;
+    var now = crowd.speechTime;
+    var speech = crowd.speech;
+    if (speech) {
+      var present = crowd.figures.indexOf(speech.speaker) !== -1 &&
+        crowd.figures.indexOf(speech.listener) !== -1 &&
+        canSpeakNearby(speech.speaker) && canSpeakNearby(speech.listener);
+      if (present && now < speech.endsAt) {
+        return;
+      }
+      if (present && speech.reply &&
+          Math.abs(speech.speaker.x - speech.listener.x) <= SPEECH_RANGE + EPSILON) {
+        crowd.speech = {
+          speaker: speech.listener,
+          listener: speech.speaker,
+          text: speech.reply,
+          endsAt: now + SPEECH_DURATION_SEC
+        };
+        return;
+      }
+      crowd.speech = null;
+      crowd.nextSpeechAt = now + SPEECH_PAUSE_SEC;
+      speech.speaker.nextSpeechAt = speech.listener.nextSpeechAt = now + SPEECH_COOLDOWN_SEC;
+      return;
+    }
+    if (now < crowd.nextSpeechAt) {
+      return;
+    }
+
+    var first;
+    var second;
+    var closest = SPEECH_RANGE + EPSILON;
+    for (var i = 0; i < crowd.figures.length; i++) {
+      var a = crowd.figures[i];
+      if (now < a.nextSpeechAt || !canSpeakNearby(a)) {
+        continue;
+      }
+      for (var j = i + 1; j < crowd.figures.length; j++) {
+        var b = crowd.figures[j];
+        var distance = Math.abs(a.x - b.x);
+        if (distance < closest && now >= b.nextSpeechAt && canSpeakNearby(b)) {
+          first = a;
+          second = b;
+          closest = distance;
+        }
+      }
+    }
+    if (!first) {
+      return;
+    }
+
+    crowd.speech = {
+      speaker: first,
+      listener: second,
+      text: SPEECH_LINES[crowd.speechLine],
+      reply: SPEECH_LINES[crowd.speechLine + 1],
+      endsAt: now + SPEECH_DURATION_SEC
+    };
+    crowd.speechLine = (crowd.speechLine + 2) % SPEECH_LINES.length;
+  }
+
   // thetaRad (optional): beam tilt, used for the take-off height of a jump
   // objects (optional): items lying on the plank, each { id, x, radius, mass }
   function update(crowd, dt, thetaRad, objects) {
@@ -1710,6 +1801,7 @@
     direct(crowd, dt);
     // After movement, so new arrivals start at the centre
     updateWaves(crowd, dt, theta);
+    updateSpeech(crowd, dt);
 
     return crowd;
   }
