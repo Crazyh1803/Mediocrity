@@ -3,10 +3,10 @@
      replace stale lines, don't append. The hub writes Recent runs itself. -->
 
 ## Where things stand
-Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection, Arcade difficulty selection, Settings, and Credits. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. Arcade difficulty is measured by how long the beam holds with no drops (Easy 2:00, Medium 1:30, Hard 0:45, via a slow lean) and also changes the beam (resident weight, centring, damping, tipping angle); runs 224 and 225 and their tests have not been run yet. The last full run passed 163 tests (`node --test tests/`), covering screen navigation/Back, Easy/Medium/Hard commuter tuning, Zen no-fail, Settings `localStorage` persistence, track rotation, and both registered songs (`Porch Light Glow`, `Dusty Crate Loop`). Desktop and portrait browser checks remain unverified.
+Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd are written. The title menu opens Zen theme selection, Arcade difficulty selection, Settings, and Credits. Arcade uses the existing soft reset, and Zen keeps its no-fail behavior. Arcade difficulty is measured by how long the beam holds with no drops (Easy 2:00, Medium 1:30, Hard 0:45, via a slow lean) and also changes the beam (resident weight, centring, damping, tipping angle); runs 224 and 225 and their tests have not been run yet. Run 226 added the jukebox bar and Settings > Background Tracks; its tests have not been run either (node was not allowed in that session). The last full run passed 163 tests (`node --test tests/`), covering screen navigation/Back, Easy/Medium/Hard commuter tuning, Zen no-fail, Settings `localStorage` persistence, track rotation, and both registered songs (`Porch Light Glow`, `Dusty Crate Loop`). Desktop and portrait browser checks remain unverified.
 
 ## Works
-- Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `main.js`; no modules, no `fetch()`).
+- Direct `file://` launch via `index.html` using ordered classic `<script src>` tags (`config.js` -> `data.js` -> `physics.js` -> `crowd.js` -> `renderer.js` -> `input.js` -> `hud.js` -> `sound.js` -> `songs.js` -> `music.js` -> `jukebox.js` -> `main.js`; no modules, no `fetch()`).
 - Warm palette (`#C87A5A`, `#E6DEC8`, `#8E9B82`, `#2B2825`, `#F4C97A`), responsive Portrait/Landscape DPR Canvas (`MAX_DPR = 2`), and graceful texture loading with procedural fallbacks.
 - Deterministic 2D seesaw physics (`js/physics.js`): normalized beam `[-1, 1]`, torque simulation with tuned heavy oiled-wood damping (`zeta ~= 0.89`), 3 Everyday Desk tiers (`1.5`, `3.5`, `6.5`), falling drops, zone detection (`4.5 deg` / `18 deg`), Golden Mean playtime clock, and 2-phase Soft Reset.
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
@@ -21,16 +21,17 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
-- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md) for both registered songs (`Porch Light Glow` and `Dusty Crate Loop`; no third song's stems exist in `assets/audio/`). Drums and bass thin near the Golden Mean edge on both sides and cut once crossed; melody stays. `Mediocrity.Settings` persists volumes and excluded tracks in `localStorage` (`mediocrity.settings`), and `Music.next()` skips excluded tracks. `tests/music.test.js` passes.
+- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md) for both registered songs (`Porch Light Glow` and `Dusty Crate Loop`; no third song's stems exist in `assets/audio/`). Drums and bass thin near the Golden Mean edge on both sides and cut once crossed; melody stays. `Mediocrity.Settings` persists volumes and excluded tracks in `localStorage` (`mediocrity.settings`), and `Music.next()`/`prev()` skip excluded tracks. `Music.setPaused`/`isPaused`/`position`/`onChange` drive the jukebox.
+- Jukebox bar (`js/jukebox.js`, `Mediocrity.Jukebox`, styles in `styles.css`): DOM bar pinned top-centre on every screen (own row under the top buttons below 720 px wide) with previous / play-pause / next, an elapsed-time LCD (blinks while paused) and a scrolling `N. Artist - Title` marquee. Settings shows Music/SFX volume and a `Background Tracks` row (`n/m In rotation`) that opens the `tracks` screen: one row per song (title; artist · In rotation/Off · Now playing), tap to toggle, at least one stays on.
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). Only two songs exist; no third song's stems are in `assets/audio/`.
+- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). Only two songs exist; no third song's stems are in `assets/audio/`. Both songs have `artist: 'Unknown Artist'` in `js/songs.js` until the real artist names are supplied.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
-- Playtime is not saved between sessions; Vibe Pack drawer and a song picker (only `Config.AUDIO.MUSIC_SONG` for now) are later milestones (tapping the clock currently drops an item).
+- Playtime is not saved between sessions; Vibe Pack drawer is a later milestone (tapping the clock currently drops an item).
 
 ## Next
-- Run `node --test tests/` (runs 224–225 untested). New `tests/main.test.js` checks expect a tip within ±15% of 120 / 90 / 45 s with no drops; the crowd tests there switch the lean off.
+- Run `node --test tests/` (runs 224–226 untested; run 226 updated the Settings test and added a jukebox test in `tests/screens.test.js`). Check in a browser that the jukebox bar does not crowd the title heading or the game HUD in portrait. New `tests/main.test.js` checks expect a tip within ±15% of 120 / 90 / 45 s with no drops; the crowd tests there switch the lean off.
 - Listen in a browser: title/menu navigation, stems in sync, fade speed, mix levels against impact sounds.
 - Open `index.html` on desktop and in a narrow portrait window to check title menu, poses, coffee swimmers, fading carriers and crowd spacing.
 - Check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
@@ -43,6 +44,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #226 Jukebox: claude_code, done; index.html, js/jukebox.js, js/main.js +6 more
 - #225 Follow-up: Plan 213, step 5: Arcade mode difficulty select: claude_code, done; js/config.js, js/main.js, js/physics.js +2 more
 - #224 Follow-up: Plan 213, step 5: Arcade mode difficulty select: claude_code, done; js/config.js, js/crowd.js, js/main.js +1 more
 - #223 Plan 213, step 10: Independent review: codex, done
@@ -50,4 +52,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #221 Plan 213, step 8: Tests for menu, modes and settings: gemini, done; tests/music.test.js, tests/physics.test.js, tests/screens.test.js
 - #220 Plan 213, step 7: Credits screen: codex, done; js/hud.js, js/main.js, js/renderer.js +1 more
 - #219 Plan 213, step 6: Settings screen and track rotation: claude_code, done; js/main.js, js/music.js, js/sound.js
-- #218 Plan 213, step 5: Arcade mode difficulty select: codex, done; .ai/plans/arcade-difficulty.md, js/config.js, js/crowd.js +2 more

@@ -501,6 +501,7 @@
     ZEN: 'zen',
     ARCADE: 'arcade',
     SETTINGS: 'settings',
+    TRACKS: 'tracks',
     CREDITS: 'credits',
     GAME: 'game'
   };
@@ -523,7 +524,10 @@
     hard_desc: 'Challenging gameplay.',
     music_volume: 'Music Volume',
     sfx_volume: 'SFX Volume',
-    tracks: 'Tracks',
+    background_tracks: 'Background Tracks',
+    desc_background_tracks: 'Pick the songs that play.',
+    track_off: 'Off',
+    now_playing: 'Now playing',
     in_rotation: 'In rotation',
     back: 'Back',
     credits_thanks: 'Thanks for playing!',
@@ -668,24 +672,62 @@
               onSelect: function () { S.setSfxVolume(stepped(S.get().sfxVolume)); refresh(); }
             }
           ];
-          ((Mediocrity.Songs && Mediocrity.Songs.list) || []).forEach(function (song) {
-            var on = S.isTrackEnabled(song.id);
+          var songs = (Mediocrity.Songs && Mediocrity.Songs.list) || [];
+          if (songs.length) {
+            var enabled = songs.filter(function (s) { return S.isTrackEnabled(s.id); }).length;
             buttons.push({
+              id: 'background-tracks',
+              action: 'go',
+              target: SCREENS.TRACKS,
+              label: c.background_tracks,
+              description: enabled + '/' + songs.length + ' ' + c.in_rotation
+            });
+          }
+          buttons.push(createBackButton());
+          return buttons;
+        }
+      },
+      tracks: {
+        id: SCREENS.TRACKS,
+        // Settings > Background Tracks: one row per song (title, then artist
+        // and status); selecting a row toggles it in or out of rotation
+        getButtons: function () {
+          var c = getMenuCopy();
+          var S = Mediocrity.Settings;
+          var songs = (Mediocrity.Songs && Mediocrity.Songs.list) || [];
+          if (!S) {
+            return [createBackButton()];
+          }
+          var playing = Mediocrity.Music && typeof Mediocrity.Music.currentSong === 'function'
+            ? Mediocrity.Music.currentSong()
+            : null;
+          var buttons = songs.map(function (song) {
+            var on = S.isTrackEnabled(song.id);
+            var parts = [];
+            if (song.artist) {
+              parts.push(song.artist);
+            }
+            parts.push(on ? c.in_rotation : c.track_off);
+            if (song.id === playing) {
+              parts.push(c.now_playing);
+            }
+            return {
               id: 'track-' + song.id,
               label: song.title,
-              description: c.tracks + ': ' + (on ? c.in_rotation : '-'),
+              description: parts.join(' · '),
               onSelect: function () {
-                var inRotation = (Mediocrity.Songs.list || []).filter(function (s) {
-                  return S.isTrackEnabled(s.id);
-                });
+                var inRotation = songs.filter(function (s) { return S.isTrackEnabled(s.id); });
                 // Keep at least one song in rotation
                 if (on && inRotation.length <= 1) {
                   return;
                 }
                 S.setTrackEnabled(song.id, !on);
-                refresh();
+                syncScreenState(state.menuFocusIndex);
+                if (!state.running) {
+                  render(0);
+                }
               }
-            });
+            };
           });
           buttons.push(createBackButton());
           return buttons;
@@ -768,6 +810,18 @@
           // Keep screen listeners non-fatal
         }
       }
+    }
+
+    // The jukebox bar can change the song while Background Tracks is open
+    if (Mediocrity.Music && typeof Mediocrity.Music.onChange === 'function') {
+      Mediocrity.Music.onChange(function () {
+        if (state.screen === SCREENS.TRACKS) {
+          syncScreenState(state.menuFocusIndex);
+          if (!state.running) {
+            render(0);
+          }
+        }
+      });
     }
 
     var screens = {

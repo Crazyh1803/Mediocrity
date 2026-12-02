@@ -271,7 +271,7 @@ function bootUI(options) {
     'js/renderer.js',
     'js/input.js',
     'js/hud.js',
-    ...(withAudio ? ['js/sound.js', 'js/songs.js', 'js/music.js'] : []),
+    ...(withAudio ? ['js/sound.js', 'js/songs.js', 'js/music.js', 'js/jukebox.js'] : []),
     'js/main.js'
   ];
   for (const file of files) {
@@ -957,17 +957,19 @@ test('Settings screen persists volumes and track exclusions across reload and sk
   button('settings').click();
   assert.equal(ui.screens.getCurrent(), 'settings');
 
-  const songIds = ui.Mediocrity.Songs.list.map((s) => s.id);
+  const songs = ui.Mediocrity.Songs.list;
+  const songIds = songs.map((s) => s.id);
   assert.deepEqual(
     ui.screenRoot.children.map((b) => b.getAttribute('data-screen-button')),
-    ['music-volume', 'sfx-volume', ...songIds.map((id) => 'track-' + id), 'back']
+    ['music-volume', 'sfx-volume', 'background-tracks', 'back']
   );
 
   // Initial rendered copy matches notes/menu_copy.md
   let texts = ui.drawnText.map((entry) => entry.text);
   assert.ok(texts.includes(`${copy.music_volume}: 100%`));
   assert.ok(texts.includes(`${copy.sfx_volume}: 100%`));
-  assert.ok(texts.includes(`${copy.tracks}: ${copy.in_rotation}`));
+  assert.ok(texts.includes(copy.background_tracks));
+  assert.ok(texts.includes(`${songs.length}/${songs.length} ${copy.in_rotation}`));
 
   // Step music volume: 100% -> 0% -> 10%; SFX volume: 100% -> 0% -> 10% -> 20%
   button('music-volume').click();
@@ -980,17 +982,41 @@ test('Settings screen persists volumes and track exclusions across reload and sk
   button('sfx-volume').click();
   assert.equal(ui.Mediocrity.Settings.get().sfxVolume, 0.2);
 
+  // Background Tracks opens a list: one row per song, title then artist and status
+  ui.clearDrawnText();
+  button('background-tracks').click();
+  assert.equal(ui.screens.getCurrent(), 'tracks');
+  assert.deepEqual(
+    ui.screenRoot.children.map((b) => b.getAttribute('data-screen-button')),
+    [...songIds.map((id) => 'track-' + id), 'back']
+  );
+  texts = ui.drawnText.map((entry) => entry.text);
+  assert.ok(texts.includes(copy.background_tracks), 'Background Tracks heading');
+  for (const song of songs) {
+    assert.ok(texts.includes(song.title), `row for ${song.title}`);
+  }
+  const porch = songs.find((s) => s.id === 'porch-light-glow');
+  assert.ok(texts.includes(`${porch.artist} · ${copy.in_rotation} · ${copy.now_playing}`));
+
   // Exclude the currently playing track (porch-light-glow)
   assert.equal(ui.Mediocrity.Music.currentSong(), 'porch-light-glow');
   ui.clearDrawnText();
   button('track-porch-light-glow').click();
   assert.equal(ui.Mediocrity.Settings.isTrackEnabled('porch-light-glow'), false);
   texts = ui.drawnText.map((entry) => entry.text);
-  assert.ok(texts.includes(`${copy.tracks}: -`), 'excluded track displays "-" status');
+  assert.ok(texts.includes(`${porch.artist} · ${copy.track_off} · ${copy.now_playing}`),
+    'excluded track shows Off');
 
   // Cannot exclude the last remaining enabled track from Settings
   button('track-dusty-crate-loop').click();
   assert.equal(ui.Mediocrity.Settings.isTrackEnabled('dusty-crate-loop'), true);
+
+  // Back returns to Settings, which counts the songs in rotation
+  ui.clearDrawnText();
+  button('back').click();
+  assert.equal(ui.screens.getCurrent(), 'settings');
+  texts = ui.drawnText.map((entry) => entry.text);
+  assert.ok(texts.includes(`1/${songs.length} ${copy.in_rotation}`));
 
   // Starting a game switches away from the excluded track immediately
   button('back').click();
@@ -1013,6 +1039,48 @@ test('Settings screen persists volumes and track exclusions across reload and sk
   const rTexts = reloaded.drawnText.map((entry) => entry.text);
   assert.ok(rTexts.includes(`${copy.music_volume}: 10%`), 'reloaded Music Volume label');
   assert.ok(rTexts.includes(`${copy.sfx_volume}: 20%`), 'reloaded SFX Volume label');
-  assert.ok(rTexts.includes(`${copy.tracks}: -`), 'reloaded excluded track label');
-  assert.ok(rTexts.includes(`${copy.tracks}: ${copy.in_rotation}`), 'reloaded enabled track label');
+  reloaded.clearDrawnText();
+  rButton('background-tracks').click();
+  const r2 = reloaded.drawnText.map((entry) => entry.text);
+  assert.ok(r2.includes(`${porch.artist} · ${copy.track_off}`), 'reloaded excluded track label');
+  const dusty = songs.find((s) => s.id === 'dusty-crate-loop');
+  assert.ok(r2.includes(`${dusty.artist} · ${copy.in_rotation} · ${copy.now_playing}`),
+    'reloaded enabled track label');
+});
+
+test('jukebox bar shows the song and drives play/pause, next and previous', () => {
+  const ui = bootUI({ withAudio: true, storage: createMemoryStorage() });
+  const { Music, Jukebox, Songs } = ui.Mediocrity;
+  const box = Jukebox.instance;
+  assert.ok(box, 'jukebox bar mounted');
+  assert.ok(ui.appEl.children.includes(box.el), 'bar lives in #app');
+  assert.equal(box.el.getAttribute('data-interactive'), 'true', 'taps on the bar never drop items');
+
+  const first = Songs.list[0];
+  assert.equal(box.getText(), `1. ${first.artist} - ${first.title}`);
+  assert.equal(box.getTime(), '00:00');
+  assert.equal(Jukebox.formatTime(83.4), '01:23');
+
+  // Unlock playback with a gesture, then pause / resume
+  ui.dispatchWindow('keydown', { key: 'Shift' });
+  const playingEls = () => ui.audioElements.filter((el) => !el.paused).length;
+  assert.ok(playingEls() > 0);
+  box.buttons.play.click();
+  assert.equal(Music.isPaused(), true);
+  assert.equal(playingEls(), 0);
+  assert.equal(box.buttons.play.getAttribute('aria-label'), 'Play');
+  box.buttons.play.click();
+  assert.equal(Music.isPaused(), false);
+  assert.ok(playingEls() > 0);
+
+  // Next / previous wrap through the rotation and resume a paused player
+  box.buttons.play.click();
+  box.buttons.next.click();
+  assert.equal(Music.currentSong(), Songs.list[1].id);
+  assert.equal(Music.isPaused(), false);
+  assert.equal(box.getText(), `2. ${Songs.list[1].artist} - ${Songs.list[1].title}`);
+  box.buttons.prev.click();
+  assert.equal(Music.currentSong(), first.id);
+  box.buttons.prev.click();
+  assert.equal(Music.currentSong(), Songs.list[Songs.list.length - 1].id);
 });

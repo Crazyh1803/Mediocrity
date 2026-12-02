@@ -102,7 +102,9 @@
   loadSettings();
 
   var muted = Boolean(AUDIO.MUTED);
+  var paused = false; // the player pressed pause on the jukebox bar
   var unlocked = false;
+  var changeListeners = [];
   var lastLeaderTime = 0;
   var song = null;
   var stems = []; // { id, spec, el, gain, target }
@@ -152,7 +154,7 @@
   }
 
   function playAll() {
-    if (!song || muted || !unlocked) {
+    if (!song || muted || paused || !unlocked) {
       return;
     }
     var leader = stems[0] && stems[0].el;
@@ -206,7 +208,14 @@
       return { id: spec.id, spec: spec, el: createElement(spec.src), gain: 1, target: 1 };
     });
     playAll();
+    notifyChange();
     return true;
+  }
+
+  function notifyChange() {
+    changeListeners.slice().forEach(function (fn) {
+      try { fn(); } catch (err) { /* listeners must not break playback */ }
+    });
   }
 
   // Keeps followers within RESYNC_SECONDS of the first stem, across the loop seam
@@ -273,8 +282,8 @@
     }
   }
 
-  // Picks the song after the current one among those in rotation
-  function next() {
+  // Moves by `step` songs among those in rotation (wrapping)
+  function skip(step) {
     var list = rotation();
     if (!list.length) {
       return false;
@@ -285,8 +294,38 @@
         at = i;
       }
     }
+    if (at < 0 && step < 0) {
+      at = 0;
+    }
     lastLeaderTime = 0;
-    return load(list[(at + 1) % list.length].id);
+    return load(list[(at + step + list.length) % list.length].id);
+  }
+
+  // Picks the song after the current one among those in rotation
+  function next() {
+    return skip(1);
+  }
+
+  function prev() {
+    return skip(-1);
+  }
+
+  // Jukebox pause, separate from the mute button
+  function setPaused(nextPaused) {
+    paused = Boolean(nextPaused);
+    if (paused) {
+      pauseAll();
+    } else {
+      playAll();
+    }
+    notifyChange();
+  }
+
+  // Elapsed seconds of the current song (0 when nothing is loaded)
+  function position() {
+    var el = stems[0] && stems[0].el;
+    var t = el && el.currentTime;
+    return typeof t === 'number' && isFinite(t) ? t : 0;
   }
 
   function setMuted(nextMuted) {
@@ -318,9 +357,20 @@
     stemGain: stemGain,
     load: load,
     next: next,
+    prev: prev,
     stop: stop,
     update: update,
     setMuted: setMuted,
+    isMuted: function () { return muted; },
+    setPaused: setPaused,
+    isPaused: function () { return paused; },
+    position: position,
+    // Runs fn whenever the song or the pause state changes
+    onChange: function (fn) {
+      if (typeof fn === 'function') {
+        changeListeners.push(fn);
+      }
+    },
     currentSong: function () { return song ? song.id : null; },
     // Smoothed gains (0..1, before LEVEL and mute) by stem id
     getMix: function () {

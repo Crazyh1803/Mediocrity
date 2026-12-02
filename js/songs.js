@@ -12,6 +12,7 @@
   // degree) cuts a stem the moment that angle is crossed; Music then drops it
   // fast (MUSIC_CUT_SECONDS) instead of easing it out.
   //
+  // `artist` shows on the jukebox bar and in Settings > Background Tracks.
   // To add a song: drop its stems in assets/audio/ and add an entry below.
   // Files load through <audio src>, so this works from file:// too.
   var Mediocrity = root.Mediocrity = root.Mediocrity || {};
@@ -29,6 +30,7 @@
     {
       id: 'porch-light-glow',
       title: 'Porch Light Glow',
+      artist: 'Unknown Artist',
       stems: [
         {
           id: 'other',
@@ -56,6 +58,7 @@
     {
       id: 'dusty-crate-loop',
       title: 'Dusty Crate Loop',
+      artist: 'Unknown Artist',
       stems: [
         {
           id: 'other',

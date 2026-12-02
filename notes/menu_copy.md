@@ -15,7 +15,10 @@ hard: Hard
 hard_desc: Challenging gameplay.  
 music_volume: Music Volume  
 sfx_volume: SFX Volume  
-tracks: Tracks  
+background_tracks: Background Tracks  
+desc_background_tracks: Pick the songs that play.  
+track_off: Off  
+now_playing: Now playing  
 in_rotation: In rotation  
 back: Back  
 credits_thanks: Thanks for playing!  

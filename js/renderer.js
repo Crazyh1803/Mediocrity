@@ -2367,7 +2367,10 @@
     hard_desc: 'Challenging gameplay.',
     music_volume: 'Music Volume',
     sfx_volume: 'SFX Volume',
-    tracks: 'Tracks',
+    background_tracks: 'Background Tracks',
+    desc_background_tracks: 'Pick the songs that play.',
+    track_off: 'Off',
+    now_playing: 'Now playing',
     in_rotation: 'In rotation',
     back: 'Back',
     credits_thanks: 'Thanks for playing!',
@@ -2418,6 +2421,9 @@
     }
     if (screen === 'settings') {
       return { title: c.title_settings, description: c.desc_settings, note: '' };
+    }
+    if (screen === 'tracks') {
+      return { title: c.background_tracks, description: c.desc_background_tracks, note: '' };
     }
     if (screen === 'credits') {
       return { title: c.title_credits, description: c.credits_thanks, helpers: c.credits_helpers };
