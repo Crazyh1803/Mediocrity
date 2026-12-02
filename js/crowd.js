@@ -2,6 +2,13 @@
   'use strict';
 
   // Crowd silhouettes. Requires config.js, then physics.js, to be loaded first.
+  // With data.js loaded too, figures get an activity from its lists.
+  //
+  // Crowd sides: a figure spawned left of the centre line (CENTRE_LINE_X) is on
+  // the fun side, right of it on the work side: figure.crowdSide (Config.SIDES)
+  // and figure.activity, an entry from that side's list. Both are kept for
+  // life, wherever the figure walks; figures of either side mix and talk. This
+  // is not figure.side, which is where the figure is now.
   //
   // Everybody lives on the plank. A figure's side is 'plank' between the plank
   // ends (edges included), 'left' or 'right' past them; offBeam is true past
@@ -281,7 +288,17 @@
     map[key] = (map[key] || 0) + 1;
   }
 
-  // options (all optional): x, direction (-1 | 1), speed, state, alpha
+  // Put a figure on the side of the centre line that x is on (on the line: the
+  // side it faces), with an activity from that side's list (null without data.js)
+  function joinCrowdSide(crowd, figure, x) {
+    var offset = x - Config.CROWD.CENTRE_LINE_X;
+    var left = Math.abs(offset) > EPSILON ? offset < 0 : figure.direction < 0;
+    figure.crowdSide = left ? Config.SIDES.FUN : Config.SIDES.WORK;
+    figure.activity = Mediocrity.Data ? Mediocrity.Data.pickActivity(figure.crowdSide, crowd.rng) : null;
+  }
+
+  // options (all optional): x, direction (-1 | 1), speed, state, alpha,
+  // joinSide (false: the caller calls joinCrowdSide itself)
   // A figure's actual pace is speed * speedJitter.
   function spawn(crowd, options) {
     var opts = options || {};
@@ -306,6 +323,9 @@
       alpha: isFiniteNumber(opts.alpha) ? opts.alpha : 1
     };
     syncSide(figure);
+    if (opts.joinSide !== false) {
+      joinCrowdSide(crowd, figure, figure.x);
+    }
 
     crowd.figures.push(figure);
     return figure;
@@ -1456,9 +1476,10 @@
   }
 
   // A newcomer fades in at the beam centre and walks to a free spot, or on
-  // off the higher end of a tilted beam (passing through)
+  // off the higher end of a tilted beam (passing through). It joins the side of
+  // the centre line it is heading for
   function arrive(crowd, member, thetaRad) {
-    var figure = spawn(crowd, { state: STATES.IDLE, alpha: 0 });
+    var figure = spawn(crowd, { state: STATES.IDLE, alpha: 0, joinSide: false });
     var spot = member.pass ? null : pickSpot(crowd, figure);
     if (spot === null) {
       var direction = Math.abs(thetaRad) > Config.PHYSICS.GOLDEN_MEAN_RAD
@@ -1467,9 +1488,11 @@
       figure.direction = direction;
       startStroll(crowd, figure, getEdgeX(direction), { kind: 'exit', jump: false, passing: true });
       figure.passThrough = true;
+      joinCrowdSide(crowd, figure, getEdgeX(direction));
       return;
     }
     startStroll(crowd, figure, spot, { kind: 'settle' });
+    joinCrowdSide(crowd, figure, spot);
   }
 
   // Run the wave timer and put any members now due at the beam centre

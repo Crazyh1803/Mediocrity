@@ -15,6 +15,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
+- Crowd sides: each figure keeps `crowdSide` (`fun` left of `CROWD.CENTRE_LINE_X`, `work` right; centre-spawned commuters take the half they head for) and an `activity` from `js/data.js`. `figure.side` is still position (`left`/`plank`/`right`). Not drawn yet; tests not run. `notes/work_activities.md` holds no list, so the WORK descriptions in `data.js` need review.
 - Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Each step up also makes residents heavier (0.15 / 0.3 / 0.5), weakens the beam's centring pull and damping, and lowers the tipping angle (18 / 16 / 14 deg), all in the `Config.ARCADE` table. Arcade's lean (`levelSeconds` 120 / 90 / 45; `stepLean` in `js/physics.js`) builds a torque from zero each round so the beam tips after that long without drops. After a tip it builds toward the other side, and it swings within ±`LEAN_CAP_FRACTION` of the tipping torque. While it runs, the crowd's pull is capped at `LEAN_CROWD_SHARE` (10%) of the tipping torque. Zen has no lean and resets to the default `Config.PHYSICS` beam and resident weight. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
 - Residents stroll, talk in groups, pose, flow through yoga, sit in a butterfly pose to meditate, dance, and spar in pairs. They lean on objects, swim in mugs, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
@@ -44,6 +45,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #237 Plan 232, step 5: Split crowd into two sides: claude_code, done; js/config.js, js/crowd.js
 - #236 Plan 232, step 4: Activity data model: claude_code, done; js/config.js, js/data.js
 - #235 Plan 232, step 3: Stick-figure dialogue lines: ollama, done; notes/stick_dialogue.md
 - #234 Plan 232, step 2: Fun activity list: ollama, done; notes/fun_activities.md
@@ -51,4 +53,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #232 Plan: Let's separate the actions of the people.  On the right they: claude_code, done
 - #226 Jukebox: claude_code, done; index.html, js/jukebox.js, js/main.js +6 more
 - #225 Follow-up: Plan 213, step 5: Arcade mode difficulty select: claude_code, done; js/config.js, js/main.js, js/physics.js +2 more
-- #224 Follow-up: Plan 213, step 5: Arcade mode difficulty select: claude_code, done; js/config.js, js/crowd.js, js/main.js +1 more

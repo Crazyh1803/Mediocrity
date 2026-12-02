@@ -120,6 +120,9 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
+    // The centre line: figures spawned left of it belong to SIDES.FUN, right of
+    // it to SIDES.WORK (see crowd.js). They may still walk across it
+    CENTRE_LINE_X: 0.0,
     // How far past a plank end a figure walking off it goes, fading out, before
     // it leaves the scene
     DESPAWN_MARGIN: 0.08,
