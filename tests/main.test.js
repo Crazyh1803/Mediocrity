@@ -252,8 +252,8 @@ test('over five minutes all the activities and item uses happen', () => {
   }
   const summary = JSON.stringify({ totals, activities, useKinds });
   for (const key of Object.keys(totals)) assert.ok(totals[key] > 0, summary);
-  for (const name of ['yoga', 'meditate', 'dance', 'pose']) assert.ok(activities[name] > 0, summary);
-  for (const kind of ['lean', 'swim', 'sit-on', 'read']) assert.ok(useKinds[kind] > 0, summary);
+  for (const name of ['act', 'pose']) assert.ok(activities[name] > 0, summary);
+  for (const kind of ['lean', 'sit-on', 'read']) assert.ok(useKinds[kind] > 0, summary);
 });
 
 test('the crowd holds still while the game is paused', () => {
@@ -443,7 +443,7 @@ test('a lone light drop is carried away by jumping before the end', () => {
   assert.equal(state.physics.softResetCount, 0);
 });
 
-test('a lone coffee drop draws a swimmer and a leaner during ordinary play', () => {
+test('a lone coffee drop draws a leaner during ordinary play', () => {
   const { state, app, Config, Physics } = bootGame(21);
   const mug = Physics.dropObject(state.physics, 'medium', 0.27);
   let firstUse = null;
@@ -454,7 +454,6 @@ test('a lone coffee drop draws a swimmer and a leaner during ordinary play', () 
     }
   }
   assert.ok(firstUse !== null && firstUse < 15, `first use at ${firstUse}s`);
-  assert.ok(state.crowd.stats.useKinds.swim > 0);
   assert.ok(state.crowd.stats.useKinds.lean > 0);
   assert.equal(state.physics.softResetCount, 0);
 });

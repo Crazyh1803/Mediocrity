@@ -5,6 +5,12 @@
 - **Dialogue:** nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md`, one speech bubble at a time with cooldowns.
 - **Milestone 1 files changed:** `notes/work_activities.md`, `notes/fun_activities.md`, `notes/stick_dialogue.md`, `js/config.js`, `js/data.js`, `js/crowd.js`, `js/renderer.js`, `tests/sides_dialogue.test.js` (plus `decisions.md`, `STATE.md`).
 
+## Stick figure actions: 20 per side, no overlap, no swimming
+- **Actions:** 20 work and 20 fun entries in `js/data.js` (mirrored in `notes/*_activities.md`), each with a `reach` `[behind, ahead]` in figure heights. Figures keep their side for life but pick a new action each time (replaces the lifelong activity of Plan 232). Between actions they just stand.
+- **No overlap:** acting, talking, sparring, item use and animated poses each hold a span (`Crowd.getActionSpan`), reserved while walking to it. A new one starts only on a clear span; it may cover a figure that is just standing or walking.
+- **Pathing:** spots are sampled over the whole plank (`SPOT_LIMIT` 0.93), preferring room within a small tilt allowance (`SPOT_TILT_SLACK_DEG`); figures often walk to a roomy spot before acting.
+- **Swimming** in the coffee mug is removed; the mug is only leaned on.
+
 ## Music: stem songs that follow the beam (first song: Porch Light Glow)
 - **Data:** songs live in `js/songs.js` (`Mediocrity.Songs.list`). Each has an `id`, a `title` and `stems`; each stem has a `src` in `assets/audio/` and a mix curve per side (`slackers` for theta < 0, `overachievers` for theta > 0) as `[degrees, gain]` points, read with linear interpolation; two points at the same degree make a hard cut. Every stem is at full gain at level. To add a song, add its files and one entry; `Config.AUDIO.MUSIC_SONG` picks the song, `Music.load(id)` swaps it.
 - **Porch Light Glow mix (revised run 212):** the drums and bass drop out together on both sides (slackers and overachievers); the melody (`other`) stays on both sides. Each lost stem thins from 1 to 0.65 between half the Golden Mean (2.25 deg) and its edge (4.5 deg), then cuts to 0 once the edge is crossed (`CUT_AT_EDGE` in `songs.js`, tied to `GOLDEN_MEAN_DEG`). Drop-outs use the fast `MUSIC_CUT_SECONDS` (0.1 s); fades and returns use `MUSIC_FADE_SECONDS`.

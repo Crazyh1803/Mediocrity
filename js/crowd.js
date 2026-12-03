@@ -5,10 +5,16 @@
   // With data.js loaded too, figures get an activity from its lists.
   //
   // Crowd sides: a figure spawned left of the centre line (CENTRE_LINE_X) is on
-  // the fun side, right of it on the work side: figure.crowdSide (Config.SIDES)
-  // and figure.activity, an entry from that side's list. Both are kept for
-  // life, wherever the figure walks; figures of either side mix and talk. This
-  // is not figure.side, which is where the figure is now.
+  // the fun side, right of it on the work side: figure.crowdSide (Config.SIDES),
+  // kept for life wherever the figure walks; figures of either side mix and
+  // talk. This is not figure.side, which is where the figure is now.
+  // figure.activity is an entry from its side's list, a new one each time the
+  // figure starts an action.
+  //
+  // No actions on top of each other: acting, posing in motion, talking, sword
+  // fighting and using an item each cover a span of the plank (getActionSpan),
+  // reserved while still walking to it. A new one only starts where its span is
+  // clear of all the others. It may cover a figure that is just standing.
   //
   // Everybody lives on the plank. A figure's side is 'plank' between the plank
   // ends (edges included), 'left' or 'right' past them; offBeam is true past
@@ -21,13 +27,13 @@
   //   strolling - walks to figure.targetX, then does what figure.plan says
   //   idle      - a resident standing still and looking around; after a random
   //               wait it picks its next activity (see Routine)
-  //   posing    - holds figure.pose for figure.poseTime: a still pose from
-  //               POSES, or an animated one from ANIMATED (yoga, meditate,
-  //               dance), then is idle
+  //   posing    - holds figure.pose for figure.poseTime, then is idle: a still
+  //               stance from POSES, an animated one from ANIMATED (yoga,
+  //               meditate, dance), or 'action' (performs figure.activity)
   //   talking   - in a talk group (figure.talk), facing the others
   //   sparring  - sword fighting a partner (figure.spar)
-  //   using     - using an item (figure.use): leaning on it, swimming in it,
-  //               sitting on it or reading it
+  //   using     - using an item (figure.use): leaning on it, sitting on it or
+  //               reading it
   //   leaving   - walks off its plank end, fading out, and is removed once
   //               DESPAWN_MARGIN past it
   //   jumping   - jumps off the plank toward the ground, fading out, and is
@@ -42,13 +48,13 @@
   // centre, fading in. Each walks to a free spot and stays as a resident, or
   // (PASS_THROUGH_CHANCE) walks on off an end.
   //
-  // Spots: a resident picks the best balanced of SPOT_SAMPLES random free
-  // spots, so the crowd's own weight stays near the fulcrum.
+  // Spots: of SPOT_SAMPLES random free spots over the whole plank, a resident
+  // picks the roomiest that keeps the crowd's own weight near the fulcrum.
   //
   // Routine: an idle resident waits ROUTINE_WAIT_* seconds, then picks by
-  // ROUTINE_WEIGHTS: a pose, yoga, meditating, dancing, a stroll, a talk, a
-  // sword fight, using an item, carrying an item away, leaving, or looking
-  // around. A walk only starts while at least MIN_STILL others stay put (plus
+  // ROUTINE_WEIGHTS: an action (here, or after walking to a spot with room), a
+  // pose, a stroll, a talk, a sword fight, using an item, carrying an item
+  // away, leaving, or looking around. A walk only starts while at least MIN_STILL others stay put (plus
   // STILL_SLACK for a random pick); otherwise it poses instead. Residents only
   // leave while more than MIN_FIGURES are here.
   //
@@ -58,10 +64,9 @@
   //
   // Items: update() takes the things lying on the plank as plain
   // { id, x, radius, mass } in beam units.
-  //   - use: one resident per item walks over and leans on it, swims in it,
-  //     sits on top of it or reads it (ITEM_USES); figure.use holds
-  //     { objectId, kind }. A swimmer or sitter stands at the item's x and
-  //     hops on and off it
+  //   - use: one resident per item walks over and leans on it, sits on top of
+  //     it or reads it (ITEM_USES); figure.use holds { objectId, kind }. A
+  //     sitter stands at the item's x and hops on and off it
   //   - carry: a resident walks to an item, picks it up and carries it off the
   //     plank end it can safely reach, fading away with it. Only one carry at a
   //     time, and only if the balance tilt of the beam stays below
@@ -120,7 +125,8 @@
   ];
 
   // Uses that put the figure at the item's x, up on or in it
-  var ON_ITEM_USES = ['swim', 'sit-on'];
+  var ON_ITEM_USES = ['sit-on'];
+  var ACTION_TRIES = 4; // Actions considered before giving up for now
 
   var EPSILON = 1e-9; // Rounding slack when comparing positions
   var TALK_RANGE = 0.45; // Furthest a talk partner comes from
@@ -301,8 +307,9 @@
       sinceCarry: 0,
       stats: {
         talks: 0, uses: 0, carries: 0, removals: 0, spars: 0, arrivals: 0, leaves: 0, jumps: 0,
-        activities: {}, // By name: pose, yoga, meditate, dance
-        useKinds: {} // By kind: lean, swim, sit-on, read
+        activities: {}, // By name: act, pose, yoga, meditate, dance
+        actions: {}, // Side actions, by Data activity name
+        useKinds: {} // By kind: lean, sit-on, read
       }
     };
   }
@@ -369,6 +376,74 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Action spans
+  // ---------------------------------------------------------------------------
+
+  // The plank covered from x by reach [behind, ahead] (figure heights)
+  function spanAt(x, direction, reach) {
+    var unit = Config.CROWD.FIGURE_HEIGHT_X;
+    var back = reach[0] * unit;
+    var ahead = reach[1] * unit;
+    return direction < 0 ? [x - ahead, x + back] : [x - back, x + ahead];
+  }
+
+  function activityReach(activity) {
+    return (activity && activity.reach) || Config.CROWD.ACTION_REACH.act;
+  }
+
+  // [from, to] covered by what a figure is doing, or is walking somewhere to
+  // do; null for one just standing or walking
+  function getActionSpan(figure) {
+    var reach = Config.CROWD.ACTION_REACH;
+    if (figure.state === STATES.POSING) {
+      if (figure.pose === 'action') {
+        return spanAt(figure.x, figure.direction, activityReach(figure.activity));
+      }
+      return Config.CROWD.ANIMATED.indexOf(figure.pose) === -1 ? null
+        : spanAt(figure.x, figure.direction, reach[figure.pose] || reach.act);
+    }
+    if (figure.state === STATES.TALKING) {
+      return spanAt(figure.x, figure.direction, reach.talk);
+    }
+    if (figure.state === STATES.SPARRING) {
+      return spanAt(figure.x, figure.direction, reach.spar);
+    }
+    if (figure.state === STATES.USING) {
+      return spanAt(figure.x, figure.direction, reach.use);
+    }
+    var plan = figure.state === STATES.STROLLING ? figure.plan : null;
+    if (!plan) {
+      return null;
+    }
+    if (plan.kind === 'act') {
+      return spanAt(figure.targetX, plan.direction, activityReach(plan.activity));
+    }
+    if (plan.kind === 'use') {
+      return spanAt(figure.targetX, 1, reach.use);
+    }
+    if (plan.kind === 'join') {
+      return spanAt(figure.targetX, 1, reach.talk);
+    }
+    return plan.kind === 'spar' ? spanAt(figure.targetX, plan.direction, reach.spar) : null;
+  }
+
+  // True if span overlaps no action but those of the figures in ignore
+  function isSpanClear(crowd, span, ignore) {
+    return crowd.figures.every(function (other) {
+      if (ignore.indexOf(other) !== -1 || isExiting(other)) {
+        return true;
+      }
+      var taken = getActionSpan(other);
+      return !taken || span[1] <= taken[0] + EPSILON || span[0] >= taken[1] - EPSILON;
+    });
+  }
+
+  // 1 for a figure in the middle of something, so that others are asked first
+  function busyRank(figure) {
+    return getActionSpan(figure) ? 1 : 0;
+  }
+
+  // ---------------------------------------------------------------------------
   // Spots
   // ---------------------------------------------------------------------------
 
@@ -417,10 +492,19 @@
     return torque;
   }
 
-  // The best balanced of SPOT_SAMPLES random free spots between minX and maxX
-  // (the whole plank by default). On a plank crowded with items, a spot in
-  // front of one will do, unless strict. Null if none is free
-  function pickSpot(crowd, figure, minX, maxX, strict) {
+  // Distance from x to where the nearest other figure will be, up to
+  // SPOT_ROOM_CAP
+  function getRoom(crowd, x, self) {
+    return crowd.figures.reduce(function (room, other) {
+      return other === self || isExiting(other) ? room : Math.min(room, Math.abs(getDestination(other) - x));
+    }, Config.CROWD.SPOT_ROOM_CAP);
+  }
+
+  // Of SPOT_SAMPLES random free spots between minX and maxX (the whole plank by
+  // default) that accept(x) allows, the one with the most room among those that
+  // keep the crowd balanced. On a plank crowded with items, a spot in front of
+  // one will do, unless strict. Null if none is free
+  function pickSpot(crowd, figure, minX, maxX, strict, accept) {
     var settings = Config.CROWD;
     var lo = isFiniteNumber(minX) ? Math.max(minX, -settings.SPOT_LIMIT) : -settings.SPOT_LIMIT;
     var hi = isFiniteNumber(maxX) ? Math.min(maxX, settings.SPOT_LIMIT) : settings.SPOT_LIMIT;
@@ -428,16 +512,21 @@
       return null;
     }
     var base = getSettledTorque(crowd, figure);
+    var tune = crowd.tuning || {};
+    var springK = isFiniteNumber(tune.springK) ? tune.springK : Config.PHYSICS.SPRING_K;
+    var slack = springK * settings.SPOT_TILT_SLACK_DEG * Math.PI / 180;
     var passes = strict ? [false] : [false, true];
     for (var p = 0; p < passes.length; p++) {
       var best = null;
       var bestScore = Infinity;
       for (var i = 0; i < settings.SPOT_SAMPLES; i++) {
         var x = randomBetween(crowd.rng, lo, hi);
-        if (Math.abs(x - figure.x) < settings.MIN_SPACING || !isSpotFree(crowd, x, figure, undefined, passes[p])) {
+        if (Math.abs(x - figure.x) < settings.MIN_SPACING || !isSpotFree(crowd, x, figure, undefined, passes[p]) ||
+            (accept && !accept(x))) {
           continue;
         }
-        var score = Math.abs(base + figure.mass * x);
+        // Tilt beyond the slack outweighs any amount of room
+        var score = Math.max(0, Math.abs(base + figure.mass * x) - slack) * 10 - getRoom(crowd, x, figure);
         if (score < bestScore) {
           best = x;
           bestScore = score;
@@ -674,11 +763,18 @@
     var candidates = crowd.figures.filter(function (other) {
       return other !== anchor && isFree(other) && Math.abs(other.x - anchor.x) <= TALK_RANGE;
     }).sort(function (a, b) {
-      return Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
+      return (busyRank(a) - busyRank(b)) || Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
     });
 
     var picks = []; // { figure, spot (null to stay) }
     var taken = [anchor.x];
+    // True if candidate could talk at x without covering anyone else's action
+    function roomToTalk(x, candidate) {
+      var members = picks.map(function (pick) {
+        return pick.figure;
+      });
+      return isSpanClear(crowd, spanAt(x, 1, settings.ACTION_REACH.talk), members.concat(anchor, candidate));
+    }
     function spotTaken(x) {
       return taken.some(function (t) {
         return Math.abs(t - x) < settings.MIN_SPACING - EPSILON;
@@ -690,20 +786,21 @@
     }
     for (var i = 0; i < candidates.length && picks.length < size - 1; i++) {
       var candidate = candidates[i];
-      if (Math.abs(candidate.x - anchor.x) <= 2 * spacing + EPSILON && !spotTaken(candidate.x)) {
+      if (Math.abs(candidate.x - anchor.x) <= 2 * spacing + EPSILON && !spotTaken(candidate.x) &&
+          roomToTalk(candidate.x, candidate)) {
         picks.push({ figure: candidate, spot: null });
         taken.push(candidate.x);
         continue;
       }
       for (var s = 0; s < spots.length; s++) {
-        if (!spotTaken(spots[s]) && isSpotFree(crowd, spots[s], candidate)) {
+        if (!spotTaken(spots[s]) && isSpotFree(crowd, spots[s], candidate) && roomToTalk(spots[s], candidate)) {
           picks.push({ figure: candidate, spot: spots[s] });
           taken.push(spots[s]);
           break;
         }
       }
     }
-    if (picks.length === 0) {
+    if (picks.length === 0 || !roomToTalk(anchor.x, anchor)) {
       return false;
     }
     var movers = picks.filter(function (pick) {
@@ -881,7 +978,7 @@
     var partners = crowd.figures.filter(function (other) {
       return other !== anchor && isFree(other) && Math.abs(other.x - anchor.x) <= SPAR_RANGE;
     }).sort(function (a, b) {
-      return Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
+      return (busyRank(a) - busyRank(b)) || Math.abs(a.x - anchor.x) - Math.abs(b.x - anchor.x);
     });
     if (partners.length === 0) {
       return false;
@@ -889,16 +986,19 @@
     var partner = partners[0];
     var near = partner.x >= anchor.x ? 1 : -1;
     var sides = [near, -near];
+    var reach = settings.ACTION_REACH.spar;
     for (var i = 0; i < sides.length; i++) {
       var spot = anchor.x + sides[i] * settings.SPAR_GAP;
-      if (!isSpotFree(crowd, spot, partner)) {
+      if (!isSpotFree(crowd, spot, partner) ||
+          !isSpanClear(crowd, spanAt(anchor.x, sides[i], reach), [anchor, partner]) ||
+          !isSpanClear(crowd, spanAt(spot, -sides[i], reach), [anchor, partner])) {
         continue;
       }
       clearActivity(anchor);
       anchor.state = STATES.SPARRING;
       anchor.direction = sides[i];
       anchor.spar = { partnerId: partner.id, lead: true, ready: false, wait: settings.SPAR_GATHER_MAX_SEC };
-      startStroll(crowd, partner, spot, { kind: 'spar', partnerId: anchor.id });
+      startStroll(crowd, partner, spot, { kind: 'spar', partnerId: anchor.id, direction: -sides[i] });
       return true;
     }
     return false;
@@ -997,14 +1097,18 @@
 
   // Where a figure stands to use item that way, or null if there is no room
   function getUseSpot(crowd, figure, item, kind) {
+    function open(x) {
+      return isSpotFree(crowd, x, figure, item.id) &&
+        isSpanClear(crowd, spanAt(x, 1, Config.CROWD.ACTION_REACH.use), [figure]);
+    }
     if (isOnItemUse(kind)) {
-      return isSpotFree(crowd, item.x, figure, item.id) ? item.x : null;
+      return open(item.x) ? item.x : null;
     }
     var from = figure.x === item.x ? randomDirection(crowd.rng) : (figure.x < item.x ? -1 : 1);
     var sides = [from, -from];
     for (var i = 0; i < sides.length; i++) {
       var x = item.x + sides[i] * (item.radius + Config.CROWD.LEAN_REACH);
-      if (Math.abs(x) <= USE_EDGE_LIMIT && isSpotFree(crowd, x, figure, item.id)) {
+      if (Math.abs(x) <= USE_EDGE_LIMIT && open(x)) {
         return x;
       }
     }
@@ -1028,7 +1132,7 @@
       });
     });
     options.sort(function (a, b) {
-      return a.distance - b.distance;
+      return (busyRank(a.figure) - busyRank(b.figure)) || a.distance - b.distance;
     });
     for (var i = 0; i < options.length; i++) {
       var option = options[i];
@@ -1073,7 +1177,7 @@
   }
 
   // Count down each use; when its time is up or the item has gone, the figure
-  // is done: a swimmer or sitter hops down beside the item
+  // is done: a sitter hops down beside the item
   function updateUses(crowd, dt) {
     var settings = Config.CROWD;
     crowd.figures.forEach(function (figure) {
@@ -1324,6 +1428,8 @@
         }
       } else if (plan.kind === 'spar') {
         arriveForSpar(crowd, figure);
+      } else if (plan.kind === 'act') {
+        arriveToAct(crowd, figure);
       } else if (plan.kind === 'use') {
         arriveToUse(crowd, figure);
       } else if (plan.kind === 'fetch') {
@@ -1353,12 +1459,14 @@
     }
   }
 
-  // Hold a pose: a random one of POSES for 'pose', or the named activity
+  // Hold a pose: a random one of POSES for 'pose', or the named activity.
+  // False if an activity in motion has no room here
   function startPose(crowd, figure, name) {
     var settings = Config.CROWD;
     var pose = name === 'pose' ? randomPick(crowd.rng, settings.POSES) : name;
-    if (!pose) {
-      return;
+    if (!pose || (settings.ANIMATED.indexOf(pose) !== -1 &&
+        !isSpanClear(crowd, spanAt(figure.x, 1, settings.ACTION_REACH[pose]), [figure]))) {
+      return false;
     }
     clearActivity(figure);
     figure.state = STATES.POSING;
@@ -1368,6 +1476,105 @@
       figure.direction = randomDirection(crowd.rng);
     }
     count(crowd.stats.activities, name);
+    return true;
+  }
+
+  // True if activity, at x facing direction, stays on the plank and covers no
+  // other action
+  function isRoomToAct(crowd, figure, activity, x, direction) {
+    var span = spanAt(x, direction, activityReach(activity));
+    return span[0] >= Config.CROWD.PLANK_LEFT_X - EPSILON &&
+      span[1] <= Config.CROWD.PLANK_RIGHT_X + EPSILON && isSpanClear(crowd, span, [figure]);
+  }
+
+  // A direction to face for activity at x, the preferred one if it fits; 0 if
+  // neither does
+  function fitDirection(crowd, figure, activity, x, preferred) {
+    if (isRoomToAct(crowd, figure, activity, x, preferred)) {
+      return preferred;
+    }
+    return isRoomToAct(crowd, figure, activity, x, -preferred) ? -preferred : 0;
+  }
+
+  function performAction(crowd, figure, activity, direction) {
+    clearActivity(figure);
+    delete figure.plan;
+    delete figure.targetX;
+    figure.state = STATES.POSING;
+    figure.pose = 'action';
+    figure.activity = activity;
+    figure.direction = direction;
+    figure.poseTime = activityTime(crowd.rng, 'act');
+    count(crowd.stats.activities, 'act');
+    count(crowd.stats.actions, activity.name);
+  }
+
+  function actHere(crowd, figure, activity) {
+    var direction = fitDirection(crowd, figure, activity, figure.x, randomDirection(crowd.rng));
+    if (direction !== 0) {
+      performAction(crowd, figure, activity, direction);
+    }
+    return direction !== 0;
+  }
+
+  // Walk to a spot anywhere on the plank with room for the activity
+  function walkToAct(crowd, figure, activity) {
+    if (!canWalk(crowd, false)) {
+      return false;
+    }
+    var preferred = randomDirection(crowd.rng);
+    var spot = pickSpot(crowd, figure, undefined, undefined, true, function (x) {
+      return fitDirection(crowd, figure, activity, x, preferred) !== 0;
+    });
+    if (spot === null) {
+      return false;
+    }
+    startStroll(crowd, figure, spot, {
+      kind: 'act', activity: activity, direction: fitDirection(crowd, figure, activity, spot, preferred)
+    });
+    return true;
+  }
+
+  // Start one of the figure's side's actions, preferring ones nobody else is
+  // doing. False without data.js, or if there is no room for any tried
+  function startAction(crowd, figure) {
+    var data = Mediocrity.Data;
+    var list = data && data.getActivities(figure.crowdSide);
+    if (!list) {
+      return false;
+    }
+    var underWay = crowd.figures.map(function (other) {
+      if (other.state === STATES.POSING && other.pose === 'action') {
+        return other.activity;
+      }
+      return other.state === STATES.STROLLING && other.plan && other.plan.kind === 'act'
+        ? other.plan.activity : null;
+    });
+    // Not the one this figure did last, either
+    var choices = list.filter(function (activity) {
+      return activity !== figure.activity && underWay.indexOf(activity) === -1;
+    });
+    var walkFirst = crowd.rng() < Config.CROWD.ACTION_WALK_CHANCE;
+    for (var i = 0; i < ACTION_TRIES && choices.length > 0; i++) {
+      var activity = choices.splice(Math.floor(crowd.rng() * choices.length), 1)[0];
+      var started = walkFirst
+        ? walkToAct(crowd, figure, activity) || actHere(crowd, figure, activity)
+        : actHere(crowd, figure, activity) || walkToAct(crowd, figure, activity);
+      if (started) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // At the spot reserved for an action: start it
+  function arriveToAct(crowd, figure) {
+    var plan = figure.plan;
+    if (isRoomToAct(crowd, figure, plan.activity, figure.x, plan.direction)) {
+      performAction(crowd, figure, plan.activity, plan.direction);
+    } else {
+      becomeIdle(crowd, figure);
+    }
   }
 
   function pickActivity(rng) {
@@ -1420,8 +1627,10 @@
         }
       } else if (activity === 'look') {
         started = true;
+      } else if (activity === 'act') {
+        started = startAction(crowd, figure);
       } else {
-        startPose(crowd, figure, activity);
+        started = startPose(crowd, figure, activity);
       }
       if (!started) {
         startPose(crowd, figure, 'pose');
@@ -1844,6 +2053,7 @@
     hasCarryOption: hasCarryOption,
     isStill: isStill,
     countStill: countStill,
+    getActionSpan: getActionSpan,
     getTalkingGroups: getTalkingGroups,
     isCarrySafe: isCarrySafe,
     getTotalMass: getTotalMass,

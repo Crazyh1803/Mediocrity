@@ -133,16 +133,19 @@
     PLANK_RIGHT_X: PLANK_RIGHT_X,
     SIZE_PER_SIDE: 3, // Residents Crowd.populateSides places on each half at start
     // Residents stand no further out than this, so they never teeter on an end
-    SPOT_LIMIT: 0.88,
+    SPOT_LIMIT: 0.93,
     // Spots: figures stand at least MIN_SPACING apart (about one figure's
     // width), and SPOT_ITEM_GAP clear of an item's edge unless they are using
     // it. Figures may walk past each other
     MIN_SPACING: 0.04,
     SPOT_ITEM_GAP: 0.04,
-    // A new spot is the best balanced of SPOT_SAMPLES random free ones: the
-    // crowd's own weight stays near the fulcrum, so it nudges the beam without
-    // undoing the player's work
-    SPOT_SAMPLES: 10,
+    // A new spot is picked from SPOT_SAMPLES random free ones across the whole
+    // plank: the one with the most room around it (counted up to SPOT_ROOM_CAP)
+    // among those leaving the crowd's own tilt within SPOT_TILT_SLACK_DEG, so
+    // the crowd spreads out but only nudges the beam
+    SPOT_SAMPLES: 12,
+    SPOT_ROOM_CAP: 0.25,
+    SPOT_TILT_SLACK_DEG: 1.0,
     // Ground spots beside the plank: only where jumpers land and set-down
     // items lie (see Renderer.getGroundPosition)
     GROUND_SPOTS: 8,
@@ -153,14 +156,12 @@
     ROUTINE_WAIT_MIN_SEC: 2.0,
     ROUTINE_WAIT_MAX_SEC: 6.0,
     ROUTINE_WEIGHTS: {
-      pose: 2, // sit, stretch, hands on hips...: see POSES
-      yoga: 1.2, // a slow flow through YOGA_POSES
-      meditate: 1, // seated butterfly, breathing slowly
-      dance: 1.2,
-      stroll: 1.2, // walk to another spot on the plank
+      act: 5, // one of its side's actions (Data.WORK / Data.FUN)
+      pose: 1, // sit, stretch, hands on hips...: see POSES
+      stroll: 1.5, // walk to another spot on the plank
       talk: 1.5, // gather a group of 2-3 and talk
-      spar: 0.9, // fetch a partner and sword fight
-      item: 2.5, // lean on, swim in, sit on or read an item
+      spar: 0.7, // fetch a partner and sword fight
+      item: 2.5, // lean on, sit on or read an item
       carry: 1.5, // pick an item up and take it off the plank
       leave: 0.5, // walk off an end, or jump off, and fade away
       look: 1 // stay idle and look around
@@ -171,6 +172,7 @@
     // Activities held in place (state 'posing' with figure.pose set to the
     // name), each for a random time in [min, max] seconds
     ACTIVITY_SEC: {
+      act: [8.0, 15.0],
       pose: [3.0, 8.0],
       yoga: [9.0, 16.0],
       meditate: [8.0, 16.0],
@@ -178,6 +180,24 @@
       spar: [6.0, 11.0],
       item: [5.0, 11.0]
     },
+
+    // Actions never overlap: a new one only starts where its span is clear of
+    // every other figure's action (a figure just standing may be covered).
+    // Spans are [behind, ahead] in figure heights; a figure is about
+    // FIGURE_HEIGHT_X beam units tall. Side actions carry their own reach
+    FIGURE_HEIGHT_X: 0.09,
+    ACTION_REACH: {
+      act: [0.4, 0.6], // A side action with no reach of its own
+      yoga: [0.4, 0.4],
+      meditate: [0.2, 0.2],
+      dance: [0.25, 0.25],
+      talk: [0.2, 0.2],
+      spar: [0.3, 0.6],
+      use: [0.25, 0.25]
+    },
+    // An idle figure about to act walks elsewhere on the plank first this often
+    // (always, if there is no room where it stands)
+    ACTION_WALK_CHANCE: 0.5,
 
     // Talking: TALK_SIZE_* members face each other and take turns speaking
     TALK_SIZE_MIN: 2,
@@ -198,8 +218,8 @@
     SPAR_GATHER_MAX_SEC: 12.0,
 
     // Items: a resident walks to an item lying on the plank and uses it: leans
-    // on it, swims in the coffee mug, sits on top of the book or reads the
-    // sticky note (see ITEM_USES, by WEIGHT_TIERS radius). One user per item.
+    // on it, sits on top of the book or reads the sticky note (see ITEM_USES,
+    // by WEIGHT_TIERS radius). One user per item.
     // ITEM_MAX_GAP_SEC: a use is started once none has for this long
     ITEM_MAX_GAP_SEC: 8.0,
     LEAN_REACH: 0.025, // Gap between a leaner or reader and the item's edge
@@ -212,7 +232,7 @@
     LARGE_ITEM_MIN_RADIUS: 0.075,
     ITEM_USES: {
       small: ['read', 'lean'],
-      medium: ['swim', 'swim', 'lean'],
+      medium: ['lean'],
       large: ['sit-on', 'sit-on', 'lean']
     },
 
@@ -287,8 +307,7 @@
       BREATH_SEC: 4.0, // Slow breathing of a meditating figure
       DANCE_BEAT_SEC: 0.42, // One dance move per beat
       SPAR_CYCLE_SEC: 1.8, // Guard, one lunges, guard, the other lunges
-      SPAR_SHUFFLE: 0.22, // Back-and-forth footwork, in figure heights
-      SWIM_STROKE_SEC: 1.1 // One arm stroke each way
+      SPAR_SHUFFLE: 0.22 // Back-and-forth footwork, in figure heights
     },
 
     // Small movements of figures standing still (drawing only). Each figure has

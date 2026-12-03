@@ -1585,14 +1585,8 @@
     },
     // Holding a sticky note up to read, head bowed over it
     read: rig([0, -0.40], [0.03, -0.22], [0.06, -0.05], [-0.03, -0.22], [-0.06, -0.05],
-      [0.04, -0.61], [0.11, -0.52], [0.17, -0.58], [0.08, -0.52], [0.15, -0.60], [0.09, -0.80]),
-    // Swimming in a mug: only the top half shows above the rim; the arms
-    // turn over in a crawl (see getSwimRig)
-    swim: rig([0, -0.40], [0.03, -0.22], [0.06, -0.05], [-0.03, -0.22], [-0.06, -0.05],
-      [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.07, -0.61], [0.12, -0.81])
+      [0.04, -0.61], [0.11, -0.52], [0.17, -0.58], [0.08, -0.52], [0.15, -0.60], [0.09, -0.80])
   };
-
-  var SWIM_ARM = 0.27; // Arm length while swimming, in figure heights
 
   function lerpRig(a, b, t) {
     if (t <= 0) {
@@ -1678,26 +1672,6 @@
     var defend = pulse(p, lead ? 0.6 : 0.12, 0.28);
     var body = lerpRig(lerpRig(poses.guard, poses.lunge, attack), poses.parry, defend);
     return { rig: body, shift: Math.sin(p * Math.PI * 2) * cfg.SPAR_SHUFFLE };
-  }
-
-  // Swimming: both arms turn over around the shoulder, half a turn apart
-  function getSwimRig(seed, elapsed) {
-    var cfg = Config.CROWD.ACTIVITY_MOTION;
-    var base = FIGURE_RIGS.swim;
-    var angle = (elapsed / cfg.SWIM_STROKE_SEC + hashUnit(seed + 0.61)) * Math.PI * 2;
-    var sh = base.sh;
-    function arm(a) {
-      var hand = [sh[0] + Math.sin(a) * SWIM_ARM, sh[1] - Math.cos(a) * SWIM_ARM];
-      return { elbow: [lerp(sh[0], hand[0], 0.5), lerp(sh[1], hand[1], 0.5) - 0.02], hand: hand };
-    }
-    var front = arm(angle);
-    var back = arm(angle + Math.PI);
-    var out = shiftRig(base, 0, Math.sin(angle * 2) * 0.012);
-    out.e1 = [front.elbow[0], front.elbow[1] + out.sh[1] - sh[1]];
-    out.h1 = [front.hand[0], front.hand[1] + out.sh[1] - sh[1]];
-    out.e2 = [back.elbow[0], back.elbow[1] + out.sh[1] - sh[1]];
-    out.h2 = [back.hand[0], back.hand[1] + out.sh[1] - sh[1]];
-    return out;
   }
 
   // Heavy overhead swing: slow wind-up, fast strike, brief pause at impact
@@ -1796,7 +1770,421 @@
       [-0.13, -0.48], [-0.24, -0.50 + leftScoop], [Math.sin(phase * 0.5) * 0.02, -0.85]);
   }
 
-  // Keyed by activity names in Data.WORK and Data.FUN (js/data.js)
+  // A keyframed figure from its hands; the rest defaults to standing upright
+  function body(h1, h2, o) {
+    var opts = o || {};
+    var hip = opts.hip || [0, -0.40];
+    var sh = opts.sh || [hip[0], hip[1] - 0.22];
+    var head = opts.head || [sh[0], sh[1] - 0.22];
+    var f1 = opts.f1 || [0.08, -0.05];
+    var f2 = opts.f2 || [-0.08, -0.05];
+    function mid(a, b, dx, dy) {
+      return [(a[0] + b[0]) / 2 + dx, (a[1] + b[1]) / 2 + dy];
+    }
+    return rig(hip, opts.k1 || mid(hip, f1, 0.02, 0), f1, opts.k2 || mid(hip, f2, 0.02, 0), f2,
+      sh, opts.e1 || mid(sh, h1, 0, 0.05), h1, opts.e2 || mid(sh, h2, 0, 0.05), h2, head);
+  }
+
+  // Sitting on a seat, feet forward on the deck
+  function seatedBody(h1, h2) {
+    return body(h1, h2, {
+      hip: [-0.06, -0.22], sh: [-0.06, -0.44], head: [-0.04, -0.66],
+      k1: [0.13, -0.25], f1: [0.15, -0.05], k2: [0.10, -0.23], f2: [0.09, -0.05]
+    });
+  }
+
+  function drawSeat(d) {
+    d.line([[-0.20, -0.52], [-0.20, -0.02]], 0.045);
+    d.line([[-0.20, -0.18], [0.00, -0.18], [0.00, -0.02]], 0.045);
+  }
+
+  // 0 to 1, repeating once per unit of t
+  function loop(t) {
+    return t - Math.floor(t);
+  }
+
+  // Actions drawn from a pose and a prop. rig(t) returns the figure; prop(d,
+  // joints, t) draws with the brush d (see makeBrush). t is in seconds, offset
+  // per figure. Everything stays within the reach given in js/data.js
+  var STAGED_ACTIONS = {
+    'sweeping': {
+      rig: function (t) {
+        var s = Math.sin(t * 3.2) * 0.08;
+        return body([0.22 + s, -0.45], [0.12 + s * 0.6, -0.56], { hip: [-0.02, -0.39], sh: [0.03, -0.60] });
+      },
+      prop: function (d, j, t) {
+        var x = 0.42 + Math.sin(t * 3.2) * 0.11;
+        d.line([j.h2, j.h1, [x, -0.09]], 0.04);
+        d.shape([[x - 0.05, -0.11], [x + 0.06, -0.11], [x + 0.12, -0.01], [x - 0.08, -0.01]]);
+      }
+    },
+    'hammering': {
+      rig: function (t) {
+        var w = Math.pow(0.5 - 0.5 * Math.cos(t * 6), 2);
+        return body([lerp(0.00, 0.27, w), lerp(-0.86, -0.56, w)], [0.30, -0.44], { sh: [0.02, -0.61] });
+      },
+      prop: function (d, j, t) {
+        var w = Math.pow(0.5 - 0.5 * Math.cos(t * 6), 2);
+        var tip = [j.h1[0] + lerp(-0.13, 0.13, w), j.h1[1] + lerp(-0.08, 0.01, w)];
+        d.line([[0.42, -0.02], [0.42, -0.50]], 0.10);
+        d.line([[0.42, -0.50], [0.42, -0.55]], 0.03);
+        d.line([j.h1, tip], 0.04);
+        d.dot(tip[0], tip[1], 0.055);
+      }
+    },
+    'sawing': {
+      rig: function (t) {
+        return body([0.24 + Math.sin(t * 7) * 0.07, -0.40], [0.36, -0.33],
+          { hip: [-0.06, -0.38], sh: [0.03, -0.57], head: [0.10, -0.77] });
+      },
+      prop: function (d, j) {
+        d.line([[0.30, -0.28], [0.74, -0.28]], 0.07);
+        d.line([[0.34, -0.02], [0.42, -0.28], [0.48, -0.02]], 0.04);
+        d.line([[0.58, -0.02], [0.64, -0.28], [0.72, -0.02]], 0.04);
+        d.shape([j.h1, [j.h1[0] + 0.24, j.h1[1] + 0.13], [j.h1[0] + 0.03, j.h1[1] + 0.07]]);
+      }
+    },
+    'typing': {
+      rig: function (t) {
+        var tap = Math.sin(t * 14) * 0.02;
+        return seatedBody([0.28, -0.39 + tap], [0.21, -0.39 - tap]);
+      },
+      prop: function (d) {
+        drawSeat(d);
+        d.line([[0.18, -0.34], [0.72, -0.34]], 0.055);
+        d.line([[0.66, -0.34], [0.66, -0.02]], 0.045);
+        d.line([[0.34, -0.39], [0.52, -0.39], [0.61, -0.60]], 0.04);
+      }
+    },
+    'phone call': {
+      rig: function (t) {
+        var wave = Math.sin(t * 2.4) * 0.07;
+        return body([0.08, -0.81], [-0.20, -0.52 + wave], { e1: [0.16, -0.64] });
+      },
+      prop: function (d, j, t) {
+        d.line([[0.09, -0.78], [0.13, -0.89]], 0.07);
+        for (var k = 0; k <= Math.floor(loop(t * 0.8) * 3); k++) {
+          d.dot(0.20 + k * 0.05, -0.94 - k * 0.07, 0.022);
+        }
+      }
+    },
+    'presenting': {
+      rig: function (t) {
+        return body([0.29, -0.68 + Math.sin(t * 1.6) * 0.10], [-0.14, -0.44]);
+      },
+      prop: function (d, j) {
+        d.line([j.h1, [0.45, j.h1[1] - 0.04]], 0.03);
+        d.line([[0.44, -0.94], [0.78, -0.94], [0.78, -0.46], [0.44, -0.46], [0.44, -0.94]], 0.04);
+        d.line([[0.50, -0.46], [0.45, -0.02]], 0.035);
+        d.line([[0.72, -0.46], [0.77, -0.02]], 0.035);
+        d.line([[0.52, -0.52], [0.52, -0.62]], 0.055);
+        d.line([[0.61, -0.52], [0.61, -0.72]], 0.055);
+        d.line([[0.70, -0.52], [0.70, -0.84]], 0.055);
+      }
+    },
+    'mopping': {
+      rig: function (t) {
+        var s = Math.sin(t * 2.6) * 0.10;
+        return body([0.21 + s, -0.45], [0.12 + s * 0.5, -0.57], { hip: [-0.03, -0.39], sh: [0.04, -0.60] });
+      },
+      prop: function (d, j, t) {
+        var x = 0.42 + Math.sin(t * 2.6) * 0.13;
+        d.line([j.h2, j.h1, [x, -0.05]], 0.04);
+        d.line([[x - 0.09, -0.04], [x + 0.09, -0.04]], 0.08);
+        d.shape([[-0.44, -0.22], [-0.22, -0.22], [-0.25, -0.01], [-0.41, -0.01]]);
+        d.ring(-0.33, -0.24, 0.09, 0.025);
+      }
+    },
+    'welding': {
+      rig: function () {
+        return body([0.30, -0.35], [0.22, -0.32], {
+          hip: [-0.08, -0.27], sh: [0.01, -0.48], head: [0.09, -0.68],
+          k1: [0.13, -0.28], f1: [0.12, -0.05], k2: [-0.04, -0.06], f2: [-0.22, -0.05]
+        });
+      },
+      prop: function (d, j, t) {
+        d.line([[0.19, -0.80], [0.23, -0.60]], 0.06);
+        d.line([j.h1, [0.42, -0.26]], 0.05);
+        d.line([[0.40, -0.21], [0.66, -0.21]], 0.07);
+        d.line([[0.54, -0.21], [0.54, -0.02]], 0.05);
+        for (var k = 0; k < 5; k++) {
+          var u = loop(t * 2.3 + k * 0.37);
+          var a = 0.4 + k * 0.55;
+          d.dot(0.43 + Math.cos(a) * u * 0.22, -0.27 - Math.sin(a) * u * 0.26, 0.026 * (1 - u) + 0.008);
+        }
+      }
+    },
+    'stacking boxes': {
+      rig: function (t) {
+        var up = 0.5 - 0.5 * Math.cos(t * 2);
+        return body([0.30, lerp(-0.32, -0.76, up)], [0.24, lerp(-0.30, -0.74, up)],
+          { hip: [-0.04, lerp(-0.33, -0.40, up)], sh: [lerp(0.06, -0.01, up), lerp(-0.52, -0.62, up)] });
+      },
+      prop: function (d, j) {
+        function box(x, y) {
+          d.line([[x, y], [x + 0.2, y], [x + 0.2, y - 0.2], [x, y - 0.2], [x, y]], 0.04);
+        }
+        box(0.52, -0.02);
+        box(0.54, -0.22);
+        box(j.h1[0] - 0.04, j.h1[1] + 0.05);
+      }
+    },
+    'raking': {
+      rig: function (t) {
+        var s = Math.sin(t * 2.8) * 0.08;
+        return body([0.22 + s, -0.46], [0.11 + s * 0.6, -0.56], { hip: [-0.03, -0.39], sh: [0.02, -0.60] });
+      },
+      prop: function (d, j, t) {
+        var x = 0.50 + Math.sin(t * 2.8) * 0.09;
+        d.line([j.h2, j.h1, [x, -0.09]], 0.04);
+        d.line([[x - 0.07, -0.09], [x + 0.07, -0.09]], 0.035);
+        for (var k = -1; k <= 1; k++) {
+          d.line([[x + k * 0.07, -0.09], [x + k * 0.07, -0.01]], 0.025);
+        }
+        d.dot(0.70, -0.04, 0.045);
+        d.dot(0.76, -0.03, 0.035);
+        d.dot(0.72, -0.10, 0.03);
+      }
+    },
+    'climbing a ladder': {
+      rig: function (t) {
+        var step = Math.sin(t * 3) * 0.07;
+        var up = 0.10 + (0.5 - 0.5 * Math.cos(t * 0.7)) * 0.22;
+        return shiftRig(body([0.27, -0.80 + step], [0.23, -0.68 - step],
+          { f1: [0.16, -0.16 + step], f2: [0.12, -0.08 - step] }), 0, -up);
+      },
+      prop: function (d) {
+        d.line([[0.10, -0.01], [0.30, -1.30]], 0.04);
+        d.line([[0.28, -0.01], [0.48, -1.30]], 0.04);
+        for (var k = 1; k <= 6; k++) {
+          var y = -0.19 * k;
+          var x = 0.10 - y * 0.155;
+          d.line([[x, y], [x + 0.18, y]], 0.03);
+        }
+      }
+    },
+    'surveying': {
+      rig: function () {
+        return body([0.28, -0.64], [0.24, -0.52], { hip: [-0.05, -0.39], sh: [0.02, -0.60], head: [0.13, -0.76] });
+      },
+      prop: function (d) {
+        d.line([[0.42, -0.66], [0.30, -0.02]], 0.035);
+        d.line([[0.42, -0.66], [0.43, -0.02]], 0.035);
+        d.line([[0.42, -0.66], [0.58, -0.02]], 0.035);
+        d.line([[0.25, -0.73], [0.56, -0.73]], 0.09);
+      }
+    },
+    'fishing': {
+      rig: function () {
+        return body([0.25, -0.55], [0.13, -0.50]);
+      },
+      prop: function (d, j, t) {
+        var bob = Math.sin(t * 2.2) * 0.025;
+        d.line([j.h2, j.h1, [0.64, -1.02]], 0.035);
+        d.line([[0.64, -1.02], [0.80, -0.08 + bob]], 0.018);
+        d.dot(0.80, -0.08 + bob, 0.04);
+        d.line([[0.70, -0.02], [0.84, -0.02]], 0.025);
+      }
+    },
+    'flying a kite': {
+      rig: function (t) {
+        return body([0.20, -0.76 + Math.sin(t * 1.7) * 0.03], [-0.15, -0.45]);
+      },
+      prop: function (d, j, t) {
+        var x = 0.62 + Math.sin(t * 1.3) * 0.09;
+        var y = -1.38 + Math.cos(t * 1.7) * 0.08;
+        d.line([j.h1, [x, y]], 0.016);
+        d.shape([[x, y - 0.17], [x + 0.12, y], [x, y + 0.12], [x - 0.12, y]]);
+        d.line([[x, y + 0.12], [x - 0.07, y + 0.22 + Math.sin(t * 5) * 0.03], [x - 0.02, y + 0.33]], 0.022);
+      }
+    },
+    'reading': {
+      rig: function () {
+        return body([0.11, -0.38], [0.07, -0.34], {
+          hip: [-0.10, -0.11], sh: [-0.14, -0.33], head: [-0.09, -0.55],
+          k1: [0.10, -0.31], f1: [0.25, -0.05], k2: [0.06, -0.27], f2: [0.18, -0.05]
+        });
+      },
+      prop: function (d, j, t) {
+        var turn = loop(t * 0.2) < 0.08 ? 0.05 : 0;
+        d.shape([[0.09, -0.45], [0.23, -0.52 - turn], [0.25, -0.40 - turn], [0.12, -0.33]]);
+        d.line([[0.09, -0.45], [0.06, -0.54]], 0.035);
+      }
+    },
+    'napping': {
+      rig: function (t) {
+        var breath = Math.sin(t * 1.5) * 0.012;
+        return body([-0.03, -0.16 - breath], [-0.30, -0.06], {
+          hip: [0.00, -0.09], sh: [-0.22, -0.11 - breath], head: [-0.41, -0.17],
+          k1: [0.18, -0.19], f1: [0.38, -0.05], k2: [0.20, -0.08], f2: [0.44, -0.05]
+        });
+      },
+      prop: function (d, j, t) {
+        d.line([[-0.55, -0.045], [-0.35, -0.045]], 0.08);
+        for (var k = 0; k < 3; k++) {
+          var u = loop(t * 0.35 + k / 3);
+          var x = -0.32 + u * 0.34;
+          var y = -0.36 - u * 0.50;
+          var s = 0.035 + u * 0.05;
+          d.line([[x, y - s], [x + s, y - s], [x, y], [x + s, y]], 0.022);
+        }
+      }
+    },
+    'blowing bubbles': {
+      rig: function () {
+        return body([0.18, -0.79], [-0.14, -0.44]);
+      },
+      prop: function (d, j, t) {
+        d.line([j.h1, [0.22, -0.84]], 0.03);
+        d.ring(0.24, -0.86, 0.035, 0.022);
+        for (var k = 0; k < 4; k++) {
+          var u = loop(t * 0.35 + k / 4);
+          d.ring(0.30 + u * 0.44, -0.86 - u * 0.36 + Math.sin(u * 9 + k) * 0.05, 0.025 + u * 0.03, 0.018);
+        }
+      }
+    },
+    'jumping rope': {
+      rig: function (t) {
+        var up = Math.pow(Math.max(0, Math.cos(t * 7)), 2) * 0.14;
+        return shiftRig(body([0.23, -0.44], [-0.23, -0.44]), 0, -up);
+      },
+      prop: function (d, j, t) {
+        var low = -0.56 + Math.cos(t * 7) * 0.60;
+        var side = (j.h1[1] + low) / 2;
+        d.line([j.h2, [-0.38, side], [-0.20, low], [0.20, low], [0.38, side], j.h1], 0.025);
+      }
+    },
+    'hula hooping': {
+      rig: function (t) {
+        var s = Math.sin(t * 8) * 0.06;
+        return body([0.27, -0.73], [-0.27, -0.73], { hip: [s, -0.39], sh: [-s * 0.3, -0.62] });
+      },
+      prop: function (d, j, t) {
+        var cx = -Math.sin(t * 8) * 0.04;
+        var tilt = Math.cos(t * 8) * 0.05;
+        var points = [];
+        for (var k = 0; k <= 16; k++) {
+          var a = k / 16 * Math.PI * 2;
+          points.push([cx + Math.cos(a) * 0.32, -0.42 + Math.sin(a) * 0.08 + Math.cos(a) * tilt]);
+        }
+        d.line(points, 0.035);
+      }
+    },
+    'drumming': {
+      rig: function (t) {
+        var beat = Math.sin(t * 9);
+        return body([0.27, -0.46 - Math.max(0, beat) * 0.16], [0.18, -0.46 - Math.max(0, -beat) * 0.16]);
+      },
+      prop: function (d, j) {
+        d.line([j.h1, [j.h1[0] + 0.15, j.h1[1] + 0.08]], 0.025);
+        d.line([j.h2, [j.h2[0] + 0.17, j.h2[1] + 0.08]], 0.025);
+        d.shape([[0.30, -0.33], [0.62, -0.33], [0.58, -0.07], [0.34, -0.07]]);
+        d.line([[0.35, -0.07], [0.31, -0.01]], 0.03);
+        d.line([[0.57, -0.07], [0.61, -0.01]], 0.03);
+      }
+    },
+    'stargazing': {
+      rig: function () {
+        return body([0.28, -0.70], [-0.12, -0.45], { sh: [0.00, -0.60], head: [0.07, -0.77] });
+      },
+      prop: function (d, j, t) {
+        d.line([[0.18, -0.76], [0.56, -1.00]], 0.09);
+        d.line([[0.38, -0.86], [0.26, -0.02]], 0.03);
+        d.line([[0.38, -0.86], [0.56, -0.02]], 0.03);
+        var stars = [[0.30, -1.34], [0.52, -1.22], [0.66, -1.40]];
+        for (var k = 0; k < stars.length; k++) {
+          d.dot(stars[k][0], stars[k][1], 0.018 + Math.max(0, Math.sin(t * 2 + k * 2.1)) * 0.02);
+        }
+      }
+    },
+    'playing with a yo-yo': {
+      rig: function (t) {
+        return body([0.24, -0.54 - Math.abs(Math.cos(t * 3)) * 0.06], [-0.14, -0.44]);
+      },
+      prop: function (d, j, t) {
+        var y = j.h1[1] + 0.07 + Math.abs(Math.sin(t * 3)) * 0.36;
+        d.line([j.h1, [0.27, y]], 0.016);
+        d.dot(0.27, y, 0.055);
+      }
+    },
+    'roasting marshmallows': {
+      rig: function (t) {
+        return seatedBody([0.19, -0.36 + Math.sin(t * 1.4) * 0.025], [0.10, -0.34]);
+      },
+      prop: function (d, j, t) {
+        var flicker = Math.sin(t * 11) * 0.035;
+        d.line([[-0.24, -0.11], [0.00, -0.11]], 0.13);
+        d.line([j.h1, [0.56, -0.30]], 0.025);
+        d.dot(0.57, -0.30, 0.045);
+        d.shape([[0.50, -0.05], [0.55, -0.20 - flicker], [0.60, -0.11], [0.67, -0.23 + flicker], [0.74, -0.05]]);
+        d.line([[0.48, -0.03], [0.77, -0.03]], 0.05);
+      }
+    },
+    'sipping tea': {
+      rig: function (t) {
+        var sip = pulse(loop(t * 0.25), 0.55, 0.40);
+        return seatedBody([lerp(0.24, 0.10, sip), lerp(-0.41, -0.62, sip)], [0.08, -0.30]);
+      },
+      prop: function (d, j, t) {
+        drawSeat(d);
+        d.line([[0.32, -0.32], [0.62, -0.32]], 0.045);
+        d.line([[0.47, -0.32], [0.47, -0.02]], 0.04);
+        d.dot(0.52, -0.40, 0.065);
+        d.line([[j.h1[0], j.h1[1] - 0.03], [j.h1[0] + 0.07, j.h1[1] - 0.03]], 0.065);
+        var x = j.h1[0] + 0.03;
+        var y = j.h1[1] - 0.11;
+        d.line([[x, y], [x + Math.sin(t * 3) * 0.03, y - 0.07], [x, y - 0.14]], 0.016);
+      }
+    }
+  };
+
+  // Drawing helpers for STAGED_ACTIONS. Points and sizes are in figure heights
+  // from between the feet, facing +x
+  function makeBrush(ctx, h, facing) {
+    function trace(points) {
+      ctx.moveTo(points[0][0] * h * facing, points[0][1] * h);
+      for (var i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i][0] * h * facing, points[i][1] * h);
+      }
+    }
+    function circle(x, y, r) {
+      ctx.beginPath();
+      ctx.arc(x * h * facing, y * h, Math.max(0.8, r * h), 0, Math.PI * 2);
+    }
+    function setWidth(width) {
+      ctx.lineWidth = Math.max(1, width * h);
+    }
+    return {
+      line: function (points, width) {
+        setWidth(width);
+        ctx.beginPath();
+        trace(points);
+        ctx.stroke();
+      },
+      shape: function (points) {
+        ctx.beginPath();
+        trace(points);
+        ctx.closePath();
+        ctx.fill();
+      },
+      dot: function (x, y, r) {
+        circle(x, y, r);
+        ctx.fill();
+      },
+      ring: function (x, y, r, width) {
+        setWidth(width);
+        circle(x, y, r);
+        ctx.stroke();
+      }
+    };
+  }
+
+  function getStagedTime(seed, elapsed) {
+    return elapsed + hashUnit(seed + 0.97) * 10;
+  }
+
+  // Keyed by activity names in Data.WORK and Data.FUN (js/data.js); the rest
+  // are in STAGED_ACTIONS
   var ACTIVITY_POSES = {
     'jackhammer': getJackhammerRig,
     'sledgehammer': getSledgehammerRig,
@@ -1836,23 +2224,22 @@
       return getSparRig(pairSeed, Boolean(person.spar.lead), Boolean(person.spar.ready), elapsed);
     }
     if (person.state === 'using' && person.use) {
-      if (person.use.kind === 'swim') {
-        return { rig: getSwimRig(seed, elapsed), shift: 0 };
-      }
       if (person.use.kind === 'read') {
         return { rig: FIGURE_RIGS.read, shift: 0 };
       }
       return null;
     }
-    var activityName = getActivityName(person);
-    if (activityName && ACTIVITY_POSES[activityName]) {
-      return {
-        rig: ACTIVITY_POSES[activityName](seed, elapsed),
-        shift: 0,
-        prop: activityName
-      };
-    }
     if (person.state === 'posing') {
+      var activityName = person.pose === 'action' ? getActivityName(person) : null;
+      if (activityName && (ACTIVITY_POSES[activityName] || STAGED_ACTIONS[activityName])) {
+        return {
+          rig: ACTIVITY_POSES[activityName]
+            ? ACTIVITY_POSES[activityName](seed, elapsed)
+            : STAGED_ACTIONS[activityName].rig(getStagedTime(seed, elapsed)),
+          shift: 0,
+          prop: activityName
+        };
+      }
       if (person.pose === 'yoga') {
         return { rig: getYogaRig(seed, elapsed), shift: 0 };
       }
@@ -1890,6 +2277,11 @@
     var uy;
     var nx;
     var ny;
+
+    if (STAGED_ACTIONS[propName]) {
+      STAGED_ACTIONS[propName].prop(makeBrush(ctx, h, facing), joints, getStagedTime(seed, elapsed));
+      return;
+    }
 
     if (propName === 'jackhammer') {
       h1 = at('h1');
@@ -2331,8 +2723,8 @@
   }
 
   // Height in px of a figure's feet above the deck while it uses an item:
-  // shoulders just above the rim of a mug it swims in, seated on top of a
-  // book. 0 for other uses, or if the item is not on the plank
+  // seated on top of a book. 0 for other uses, or if the item is not on the
+  // plank
   function getUseLiftPx(use, physics, layout, h) {
     if (!use || !physics || !physics.objects) {
       return 0;
@@ -2347,9 +2739,6 @@
       return 0;
     }
     var r = getTierRadiusPx(obj.tier, obj, layout);
-    if (use.kind === 'swim') {
-      return Math.max(0, r * 1.97 - h * 0.53); // Rim: see drawCeramicCoffeeMug
-    }
     if (use.kind === 'sit-on') {
       return r * 0.98; // Top cover: see drawThickHardcoverManual
     }
@@ -2374,18 +2763,12 @@
   }
 
   // Drawn in front of the items: a figure sitting on one, or hopping over or
-  // onto one (but not into or out of a mug, where the rim hides its legs)
+  // onto one
   function isInFrontOfItems(person) {
     if (person.state === 'using') {
       return Boolean(person.use) && person.use.kind === 'sit-on';
     }
-    if (person.hop) {
-      var uses = [person.hop.fromUse, person.hop.toUse];
-      return !uses.some(function (use) {
-        return use && use.kind === 'swim';
-      });
-    }
-    return false;
+    return Boolean(person.hop);
   }
 
   function lerp(from, to, t) {
@@ -2755,15 +3138,17 @@
         motion: motion,
         carrying: carrying,
         speechMark: speaking && person !== bubbleSpeaker,
+        busy: activity || talking || person.state === 'using' ? 1 : 0,
         seed: seed,
         elapsed: time
       });
     }
 
-    // Back to front: plank, then air; within a layer, lower feet are nearer.
-    // Sorts the queue only: physics.crowd is shared with the crowd model
+    // Back to front: plank, then air; within a layer, figures doing something
+    // are drawn over those just standing or walking, then lower feet are
+    // nearer. Sorts the queue only: physics.crowd is shared with the crowd model
     queue.sort(function (a, b) {
-      return (a.place.layer - b.place.layer) || (a.place.y - b.place.y);
+      return (a.place.layer - b.place.layer) || (a.busy - b.busy) || (a.place.y - b.place.y);
     });
 
     for (var j = 0; j < queue.length; j++) {
@@ -3525,7 +3910,7 @@
     drawGroundObjects(ctx, layout, physics, elapsed, palette);
     var speech = physics && physics.mode !== 'soft_reset' && safeState.crowd && safeState.crowd.speech;
     var bubbleSpeaker = speech && speech.speaker;
-    // Swimmers sit behind their mug's rim; sitters on top of a book in front
+    // Sitters on top of a book, and hoppers, are drawn in front of the items
     drawCrowd(ctx, layout, physics, palette, elapsed, 'back', bubbleSpeaker);
     drawObjects(ctx, layout, physics, elapsed, palette);
     drawCrowd(ctx, layout, physics, palette, elapsed, 'front', bubbleSpeaker);

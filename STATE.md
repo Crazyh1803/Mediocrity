@@ -15,12 +15,12 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
-- Crowd sides (Plan 232, Milestone 1; see `decisions.md`): left side is fun activities (`fun`), right side is work activities (`work`), and figures keep their spawn-side affiliation and activity pose/prop. Nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md` (one speech bubble at a time, with cooldowns). Milestone 1 files: `notes/work_activities.md`, `notes/fun_activities.md`, `notes/stick_dialogue.md`, `js/config.js`, `js/data.js`, `js/crowd.js`, `js/renderer.js`, `tests/sides_dialogue.test.js`. `notes/work_activities.md` holds no list, so the WORK descriptions in `js/data.js` need review.
+- Crowd sides (see `decisions.md`): left spawns are `fun`, right are `work`, kept for life. Each side has 20 actions (`js/data.js`, `notes/*_activities.md`; drawings in `js/renderer.js`); figures pick a new one each time and otherwise just stand. Actions never overlap each other (they may cover a standing figure), and figures walk across the whole plank to find room. Nearby figures also talk (`notes/stick_dialogue.md`, one bubble at a time). The actions change (spacing, pathing, 24 new drawings, swimming removed; `tests/actions.test.js`) has not been run or seen in a browser (node not allowed in that session).
 - Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Each step up also makes residents heavier (0.15 / 0.3 / 0.5), weakens the beam's centring pull and damping, and lowers the tipping angle (18 / 16 / 14 deg), all in the `Config.ARCADE` table. Arcade's lean (`levelSeconds` 120 / 90 / 45; `stepLean` in `js/physics.js`) builds a torque from zero each round so the beam tips after that long without drops. After a tip it builds toward the other side, and it swings within ±`LEAN_CAP_FRACTION` of the tipping torque. While it runs, the crowd's pull is capped at `LEAN_CROWD_SHARE` (10%) of the tipping torque. Zen has no lean and resets to the default `Config.PHYSICS` beam and resident weight. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
-- Residents stroll, talk in groups, pose, flow through yoga, sit in a butterfly pose to meditate, dance, and spar in pairs. They lean on objects, swim in mugs, sit on books, and read notes. The director prioritizes an item use when one is overdue.
+- Residents stroll, talk in groups, pose, perform their side's actions and spar in pairs. They lean on objects, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
 - `tests/sides_dialogue.test.js` covers `Data.pickActivity(side)`, the side split on spawn and arrival, and dialogue range and cooldowns (it mirrors the private `SPEECH_*` timings); written but not yet run.
-- Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover coffee use and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
+- Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover leaning on the mug and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
 - Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md) for four songs by `DJ Cipher D` (`Porch Light Glow`, `Dusty Crate Loop`, `Midnight Hangang`, `Seoul Rain`). Drums and bass thin near the Golden Mean edge on both sides and cut once crossed; melody (and Midnight Hangang's vocals) stays. Long menu lists grow the panel and shrink cards on short windows (`computeScreenLayout`). `Mediocrity.Settings` persists volumes and excluded tracks in `localStorage` (`mediocrity.settings`), and `Music.next()`/`prev()` skip excluded tracks. `Music.setPaused`/`isPaused`/`position`/`onChange` drive the jukebox.
@@ -33,9 +33,9 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Playtime is not saved between sessions; Vibe Pack drawer is a later milestone (tapping the clock currently drops an item).
 
 ## Next
-- Run `node --test tests/` (runs 224–226 untested; run 226 updated the Settings test and added a jukebox test in `tests/screens.test.js`). Check in a browser that the jukebox bar does not crowd the title heading or the game HUD in portrait. New `tests/main.test.js` checks expect a tip within ±15% of 120 / 90 / 45 s with no drops; the crowd tests there switch the lean off.
+- Run `node --test tests/` (runs 224–226 and the actions change untested; the seeded crowd tests are the likeliest to need tuning; run 226 updated the Settings test and added a jukebox test in `tests/screens.test.js`). Check in a browser that the jukebox bar does not crowd the title heading or the game HUD in portrait. New `tests/main.test.js` checks expect a tip within ±15% of 120 / 90 / 45 s with no drops; the crowd tests there switch the lean off.
 - Listen in a browser: title/menu navigation, stems in sync, fade speed, mix levels against impact sounds.
-- Open `index.html` on desktop and in a narrow portrait window to check title menu, poses, coffee swimmers, fading carriers and crowd spacing.
+- Open `index.html` on desktop and in a narrow portrait window to check title menu, the 40 actions and their spacing, and fading carriers.
 - Check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -46,6 +46,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #247 Refine Stick Figure Actions: claude_code, done; decisions.md, js/config.js, js/crowd.js +8 more
 - #244 Update Audio Tracks: claude_code, done; decisions.md, js/renderer.js, js/songs.js +2 more
 - #242 Plan 232, step 10: Independent review: gemini, done
 - #241 Plan 232, step 9: Record the split decision: gemini, done; decisions.md
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #239 Plan 232, step 7: Figure-to-figure speech: codex, done; js/crowd.js, js/renderer.js
 - #238 Plan 232, step 6: Activity poses and props: gemini, done; js/renderer.js
 - #237 Plan 232, step 5: Split crowd into two sides: claude_code, done; js/config.js, js/crowd.js
-- #236 Plan 232, step 4: Activity data model: claude_code, done; js/config.js, js/data.js

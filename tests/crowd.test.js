@@ -297,20 +297,17 @@ function useOne(tier, kind, seed = 10) {
   });
 }
 
-test('a resident swims in the coffee mug: in the middle of it, hopping in', () => {
-  const { crowd, figure, thing, lifts } = useOne('medium', 'swim');
-  assert.equal(figure.state, USING);
-  assert.deepEqual({ ...figure.use }, { objectId: thing.id, kind: 'swim' });
-  assert.equal(figure.x, thing.x);
-  assert.ok(Math.max(...lifts) > 0, 'hops in');
-  assert.equal(crowd.stats.useKinds.swim, 1);
+test('nobody swims in the coffee mug: it is only leaned on', () => {
+  assert.deepEqual(Array.from(SETTINGS.ITEM_USES.medium), ['lean']);
+  assert.deepEqual(Array.from(Crowd.ON_ITEM_USES), ['sit-on']);
 });
 
-test('a resident sits on top of the book', () => {
-  const { figure, thing } = useOne('heavy', 'sit-on');
+test('a resident sits on top of the book, hopping up', () => {
+  const { figure, thing, lifts } = useOne('heavy', 'sit-on');
   assert.equal(figure.state, USING);
   assert.equal(figure.use.kind, 'sit-on');
   assert.equal(figure.x, thing.x);
+  assert.ok(Math.max(...lifts) > 0, 'hops up');
 });
 
 for (const [tier, kind] of [['light', 'read'], ['medium', 'lean'], ['heavy', 'lean']]) {
@@ -323,8 +320,8 @@ for (const [tier, kind] of [['light', 'read'], ['medium', 'lean'], ['heavy', 'le
   });
 }
 
-test('a swimmer is done after a while and hops out beside the mug', () => {
-  const { crowd, figure, thing } = useOne('medium', 'swim');
+test('a sitter is done after a while and hops down beside the book', () => {
+  const { crowd, figure, thing } = useOne('heavy', 'sit-on');
   const lifts = [];
   runUntil(crowd, SETTINGS.ACTIVITY_SEC.item[1] + 5, () => {
     lifts.push(figure.lift || 0);
@@ -512,10 +509,9 @@ test('over ten minutes residents live on the plank and do all sorts', () => {
   const s = crowd.stats;
   const summary = JSON.stringify(s);
   assert.deepEqual(offPlank, [], 'only leavers and jumpers go off the plank');
-  for (const name of ['yoga', 'meditate', 'dance', 'pose']) {
-    assert.ok(s.activities[name] > 0, name + ' ' + summary);
-  }
-  for (const kind of ['swim', 'sit-on', 'lean', 'read']) {
+  // Side actions need data.js: see actions.test.js
+  assert.ok(s.activities.pose > 0, summary);
+  for (const kind of ['sit-on', 'lean', 'read']) {
     assert.ok(s.useKinds[kind] > 0, kind + ' ' + summary);
   }
   assert.ok(s.spars > 0, summary);
