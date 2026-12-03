@@ -285,6 +285,27 @@ test('every audio file in assets/audio/ is registered and Dusty Crate Loop loads
   assert.equal(elements.length - beforeCount, 3);
 });
 
+test('Midnight Hangang and Seoul Rain are registered; every track is by DJ Cipher D', () => {
+  const { game } = boot();
+  assert.ok(game.Songs.list.every((song) => song.artist === 'DJ Cipher D'));
+
+  const expected = {
+    'midnight-hangang': ['other', 'bass', 'drums', 'vocals'],
+    'seoul-rain': ['other', 'bass', 'drums']
+  };
+  const past = (game.Config.PHYSICS.GOLDEN_MEAN_DEG + 0.1) * DEG;
+  for (const [id, stemIds] of Object.entries(expected)) {
+    const song = game.Songs.byId(id);
+    assert.ok(song, id + ' is registered');
+    assert.deepEqual(plain(song.stems).map((s) => s.id), stemIds);
+    for (const stem of song.stems) {
+      const gain = stem.id === 'bass' || stem.id === 'drums' ? 0 : 1;
+      assert.equal(game.Music.stemGain(stem, past), gain, id + '/' + stem.id);
+      assert.equal(game.Music.stemGain(stem, -past), gain, id + '/' + stem.id);
+    }
+  }
+});
+
 test('settings persist through localStorage across reload and wire into music and SFX volumes', () => {
   const storage = createMemoryStorage();
   const first = boot(null, { storage });
@@ -367,8 +388,10 @@ test('excluded tracks are skipped by Music.next(), loop wrap-around, and rotatio
   const storage = createMemoryStorage();
   const { game, elements, gesture } = boot(null, { storage });
   gesture();
+  game.Settings.setTrackEnabled('midnight-hangang', false);
+  game.Settings.setTrackEnabled('seoul-rain', false);
 
-  // With both tracks enabled, next() alternates between them
+  // With two tracks enabled, next() alternates between them
   assert.equal(game.Music.currentSong(), 'porch-light-glow');
   assert.equal(game.Music.next(), true);
   assert.equal(game.Music.currentSong(), 'dusty-crate-loop');

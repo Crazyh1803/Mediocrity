@@ -16,7 +16,7 @@
 - **Arcade:** the existing soft reset stays. `Config.ARCADE` per difficulty (sizePerSide / min-max figures / wave interval scale / wave size max / speed): Easy 2 / 5-7 / 1.5x / 2 / 0.8; Medium 3 / 7-10 / 1x / 3 / 1 (the `CROWD` defaults); Hard 4 / 9-12 / 0.7x / 4 / 1.2.
 - **Settings:** music volume, effects volume (stepped buttons) and a per-track include/exclude list, saved in `localStorage` key `mediocrity.settings` (`Mediocrity.Settings`, in `js/music.js`). `Music.next()` skips excluded tracks; if all are excluded, all play. The last remaining track cannot be excluded. Corrupt or blocked storage falls back to defaults.
 - **Credits:** thank-you line, links to appsbydan.com and https://buymeacoffee.com/appsbydan (`target="_blank"`, `rel="noopener"`), and a placeholder for helper credits. Copy is in `notes/menu_copy.md`.
-- **Songs:** `Dusty Crate Loop` (`dusty-crate-loop`, 3 stems, same Golden Mean cut curves) was added in run 215 beside Porch Light Glow. Only these two exist in `assets/audio/`; a test requires every `.m4a` there to be registered in `js/songs.js`.
+- **Songs:** `Dusty Crate Loop` (`dusty-crate-loop`, 3 stems, same Golden Mean cut curves) was added in run 215 beside Porch Light Glow. `Midnight Hangang` (`midnight-hangang`, 4 stems; vocals stay on both sides like the melody) and `Seoul Rain` (`seoul-rain`, 3 stems) were added later. Every song's artist is `DJ Cipher D`. A test requires every `.m4a` in `assets/audio/` to be registered in `js/songs.js`.
 
 ## Crowd rules (run 206): commuters become residents
 Replaces the crossing, occupancy, turn-taking, hangout and refill rules of plans 181/196 and runs 194/204.

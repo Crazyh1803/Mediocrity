@@ -19,6 +19,7 @@
   var PHYSICS = (Mediocrity.Config && Mediocrity.Config.PHYSICS) || {};
 
   var DIR = 'assets/audio/';
+  var ARTIST = 'DJ Cipher D';
   var EDGE = typeof PHYSICS.GOLDEN_MEAN_DEG === 'number' ? PHYSICS.GOLDEN_MEAN_DEG : 4.5;
 
   var FULL = [[0, 1]];
@@ -30,7 +31,7 @@
     {
       id: 'porch-light-glow',
       title: 'Porch Light Glow',
-      artist: 'Unknown Artist',
+      artist: ARTIST,
       stems: [
         {
           id: 'other',
@@ -58,7 +59,7 @@
     {
       id: 'dusty-crate-loop',
       title: 'Dusty Crate Loop',
-      artist: 'Unknown Artist',
+      artist: ARTIST,
       stems: [
         {
           id: 'other',
@@ -75,6 +76,63 @@
         {
           id: 'drums',
           src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_drums.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        }
+      ]
+    },
+    {
+      id: 'midnight-hangang',
+      title: 'Midnight Hangang',
+      artist: ARTIST,
+      stems: [
+        {
+          id: 'other',
+          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_other.m4a',
+          slackers: FULL,
+          overachievers: FULL
+        },
+        {
+          id: 'bass',
+          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_bass.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        },
+        {
+          id: 'drums',
+          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_drums.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        },
+        {
+          id: 'vocals',
+          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_vocals.m4a',
+          // Vocals carry through with the melody
+          slackers: FULL,
+          overachievers: FULL
+        }
+      ]
+    },
+    {
+      id: 'seoul-rain',
+      title: 'Seoul Rain',
+      artist: ARTIST,
+      stems: [
+        {
+          id: 'other',
+          src: DIR + 'Seoul Rain_other.m4a',
+          slackers: FULL,
+          overachievers: FULL
+        },
+        {
+          id: 'bass',
+          src: DIR + 'Seoul Rain_bass.m4a',
+          slackers: CUT_AT_EDGE,
+          overachievers: CUT_AT_EDGE
+        },
+        {
+          id: 'drums',
+          src: DIR + 'Seoul Rain_drums.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         }

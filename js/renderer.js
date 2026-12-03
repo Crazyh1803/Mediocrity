@@ -3155,22 +3155,23 @@
       var topClear = (back ? (back.y + back.h) : (margin + safe.top)) + Math.max(14, Math.round(18 * s));
       var panelW = Math.round(Math.min(w - margin * 2 - safe.left - safe.right, 520));
       var maxPanelH = Math.max(180, h - topClear - margin - safe.bottom);
-      var panelH = Math.round(Math.min(maxPanelH, Math.max(240, h * 0.56)));
+      var innerPad = Math.max(18, Math.round(24 * s));
+      var footerSpace = screen === 'credits' ? Math.max(22, Math.round(26 * s)) : 0;
+      var optOffset = Math.round(clamp(108 * s, 84, 128)) + (footerSpace ? 8 : 0);
+      var optGap = clamp(Math.round(10 * s), 8, 14);
+      var optCount = optionIndices.length;
+      // Long lists (Background Tracks) grow the panel; on short windows the
+      // cards then shrink so every row stays inside it
+      var neededH = optOffset + optCount * 44 + Math.max(0, optCount - 1) * optGap + innerPad + footerSpace;
+      var panelH = Math.round(Math.min(maxPanelH, Math.max(240, h * 0.56, neededH)));
       var panelX = Math.round((w - panelW) * 0.5);
       var panelY = Math.round(topClear + Math.max(0, (maxPanelH - panelH) * 0.28));
       panel = { x: panelX, y: panelY, w: panelW, h: panelH };
 
-      if (optionIndices.length > 0) {
-        var innerPad = Math.max(18, Math.round(24 * s));
-        var optTop = panelY + Math.round(clamp(108 * s, 84, 128));
-        var footerSpace = screen === 'credits' ? Math.max(22, Math.round(26 * s)) : 0;
-        if (footerSpace) {
-          optTop += 8;
-        }
+      if (optCount > 0) {
+        var optTop = panelY + optOffset;
         var optAvail = Math.max(80, panelY + panelH - innerPad - footerSpace - optTop);
-        var optGap = clamp(Math.round(10 * s), 8, 14);
-        var optCount = optionIndices.length;
-        var optH = clamp(Math.floor((optAvail - optGap * (optCount - 1)) / optCount), 44, 68);
+        var optH = clamp(Math.floor((optAvail - optGap * (optCount - 1)) / optCount), 30, 68);
         var optW = panelW - innerPad * 2;
         for (var k = 0; k < optionIndices.length; k++) {
           var oIdx = optionIndices[k];
