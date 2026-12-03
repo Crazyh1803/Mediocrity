@@ -2,7 +2,7 @@
 
 ## Plan 232 (Milestone 1): fun/work crowd split and cross-centre dialogue
 - **Sides:** left side is fun activities (`Config.SIDES.FUN`, `'fun'`), right side is work activities (`Config.SIDES.WORK`, `'work'`). Each figure keeps its spawn-side affiliation and activity pose or prop via `Data.pickActivity(side)`.
-- **Dialogue:** nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md`, one speech bubble at a time with cooldowns.
+- **Dialogue:** nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md`, one speech bubble at a time with cooldowns. Run 248 grew the script to 35 pairs, mostly everyday chat about the figures' made-up lives (pets, family, hobbies) with the original game-talk pairs mixed in; pairs still play in order and wrap.
 - **Milestone 1 files changed:** `notes/work_activities.md`, `notes/fun_activities.md`, `notes/stick_dialogue.md`, `js/config.js`, `js/data.js`, `js/crowd.js`, `js/renderer.js`, `tests/sides_dialogue.test.js` (plus `decisions.md`, `STATE.md`).
 
 ## Stick figure actions: 20 per side, no overlap, no swimming

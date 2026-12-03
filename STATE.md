@@ -15,7 +15,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
-- Crowd sides (see `decisions.md`): left spawns are `fun`, right are `work`, kept for life. Each side has 20 actions (`js/data.js`, `notes/*_activities.md`; drawings in `js/renderer.js`); figures pick a new one each time and otherwise just stand. Actions never overlap each other (they may cover a standing figure), and figures walk across the whole plank to find room. Nearby figures also talk (`notes/stick_dialogue.md`, one bubble at a time). The actions change (spacing, pathing, 24 new drawings, swimming removed; `tests/actions.test.js`) has not been run or seen in a browser (node not allowed in that session).
+- Crowd sides (see `decisions.md`): left spawns are `fun`, right are `work`, kept for life. Each side has 20 actions (`js/data.js`, `notes/*_activities.md`; drawings in `js/renderer.js`); figures pick a new one each time and otherwise just stand. Actions never overlap each other (they may cover a standing figure), and figures walk across the whole plank to find room. Nearby figures also talk (`notes/stick_dialogue.md`, mirrored in `js/crowd.js` `SPEECH_LINES`; 35 line-and-reply pairs, mostly small talk about their made-up lives, played in order and wrapped; one bubble at a time). Runs 247 (actions: spacing, pathing, 24 new drawings, swimming removed; `tests/actions.test.js`) and 248 (dialogue) have not been run or seen in a browser (node needed approval in both sessions).
 - Arcade starts with four, six, or eight residents on Easy, Medium, or Hard, with faster waves and walking at higher difficulties. Each step up also makes residents heavier (0.15 / 0.3 / 0.5), weakens the beam's centring pull and damping, and lowers the tipping angle (18 / 16 / 14 deg), all in the `Config.ARCADE` table. Arcade's lean (`levelSeconds` 120 / 90 / 45; `stepLean` in `js/physics.js`) builds a torque from zero each round so the beam tips after that long without drops. After a tip it builds toward the other side, and it swings within ±`LEAN_CAP_FRACTION` of the tipping torque. While it runs, the crowd's pull is capped at `LEAN_CROWD_SHARE` (10%) of the tipping torque. Zen has no lean and resets to the default `Config.PHYSICS` beam and resident weight. Zen starts with six residents and keeps its slower waves and walking. Residents walk past one another and fade out when walking or jumping off.
 - Residents stroll, talk in groups, pose, perform their side's actions and spar in pairs. They lean on objects, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
@@ -46,6 +46,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #248 Follow-up: Refine Stick Figure Actions: claude_code, done; decisions.md, js/crowd.js, notes/stick_dialogue.md +1 more
 - #247 Refine Stick Figure Actions: claude_code, done; decisions.md, js/config.js, js/crowd.js +8 more
 - #244 Update Audio Tracks: claude_code, done; decisions.md, js/renderer.js, js/songs.js +2 more
 - #242 Plan 232, step 10: Independent review: gemini, done
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #240 Plan 232, step 8: Tests for sides and dialogue: claude_code, done; tests/sides_dialogue.test.js
 - #239 Plan 232, step 7: Figure-to-figure speech: codex, done; js/crowd.js, js/renderer.js
 - #238 Plan 232, step 6: Activity poses and props: gemini, done; js/renderer.js
-- #237 Plan 232, step 5: Split crowd into two sides: claude_code, done; js/config.js, js/crowd.js

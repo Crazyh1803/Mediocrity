@@ -294,13 +294,16 @@ test('with no reply possible, the talk ends and both cool down', () => {
 });
 
 test('exchanges work through the lines of notes/stick_dialogue.md in pairs, then wrap', () => {
-  assert.equal(LINES.length, 12);
+  assert.ok(LINES.length >= 40, 'expected a varied script, got ' + LINES.length + ' lines');
+  assert.equal(LINES.length % 2, 0, 'every line needs a reply');
   const crowd = quietCrowd();
   stand(crowd, 0.2);
   stand(crowd, 0.3);
   const heard = [];
   let last = null;
-  while (heard.length < LINES.length + 2 && crowd.speechTime < 200) {
+  // One pair takes two lines plus the cooldown
+  const limit = (LINES.length / 2 + 2) * (2 * LINE_SEC + COOLDOWN_SEC + 1);
+  while (heard.length < LINES.length + 2 && crowd.speechTime < limit) {
     Crowd.update(crowd, STEP, 0);
     if (crowd.speech && crowd.speech !== last) {
       heard.push(crowd.speech.text);
