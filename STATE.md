@@ -46,6 +46,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #242 Plan 232, step 10: Independent review: gemini, done
 - #241 Plan 232, step 9: Record the split decision: gemini, done; decisions.md
 - #240 Plan 232, step 8: Tests for sides and dialogue: claude_code, done; tests/sides_dialogue.test.js
 - #239 Plan 232, step 7: Figure-to-figure speech: codex, done; js/crowd.js, js/renderer.js
@@ -53,4 +54,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #237 Plan 232, step 5: Split crowd into two sides: claude_code, done; js/config.js, js/crowd.js
 - #236 Plan 232, step 4: Activity data model: claude_code, done; js/config.js, js/data.js
 - #235 Plan 232, step 3: Stick-figure dialogue lines: ollama, done; notes/stick_dialogue.md
-- #234 Plan 232, step 2: Fun activity list: ollama, done; notes/fun_activities.md
