@@ -10,6 +10,8 @@
 - **No overlap:** acting, talking, sparring, item use and animated poses each hold a span (`Crowd.getActionSpan`), reserved while walking to it. A new one starts only on a clear span; it may cover a figure that is just standing or walking.
 - **Pathing:** spots are sampled over the whole plank (`SPOT_LIMIT` 0.93), preferring room within a small tilt allowance (`SPOT_TILT_SLACK_DEG`); figures often walk to a roomy spot before acting.
 - **Swimming** in the coffee mug is removed; the mug is only leaned on.
+- **Depth (run 249):** `figure.depth` runs from -1 (back edge of the top face) to 1 (front). Each walk picks a new one (hashed, not from `crowd.rng`); item use and carrying end at 0, sword partners share a depth. Action spacing is still judged along the beam only.
+- **Jumping (run 249):** jumpers, and anything they carry, are redrawn as square pixels that drop out in 16 steps over the fall. The crowd model's `alpha` is unchanged; the renderer only uses it if there is no offscreen canvas.
 
 ## Music: stem songs that follow the beam (first song: Porch Light Glow)
 - **Data:** songs live in `js/songs.js` (`Mediocrity.Songs.list`). Each has an `id`, a `title` and `stems`; each stem has a `src` in `assets/audio/` and a mix curve per side (`slackers` for theta < 0, `overachievers` for theta > 0) as `[degrees, gain]` points, read with linear interpolation; two points at the same degree make a hard cut. Every stem is at full gain at level. To add a song, add its files and one entry; `Config.AUDIO.MUSIC_SONG` picks the song, `Music.load(id)` swaps it.

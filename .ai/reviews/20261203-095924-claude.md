@@ -1,0 +1,4 @@
+VERDICT: APPROVE
+FINDINGS:
+- [MED] js/renderer.js:3259 — The crowd sort still ranks `busy` above `place.y`. Now that figures stand at different depths, an acting, talking or item-using figure at the back is drawn over an idle or walking figure nearer the front, so depth occlusion is inverted when they overlap (both in the same back or front pass). — Sort by layer, then depth/feet y, and use `busy` only to break ties between figures at nearly the same depth.
+- [LOW] tests/depth.test.js:50 — The tests do not cover the carried-item dissolve in `drawCarriedObject`, the no-offscreen-canvas fallback that restores alpha, the front/back pass split at `FRONT_DEPTH`, or `planDepth` returning 0 for use/carry and the partner's depth for sparring. — Add focused assertions for these, starting with a jumping carrier with an item and the use and spar depths.

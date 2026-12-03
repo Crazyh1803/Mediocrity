@@ -427,8 +427,10 @@
     var n = crowd.tuning && crowd.tuning.sizePerSide || settings.SIZE_PER_SIDE;
     for (var i = 1; i <= n; i++) {
       var x = settings.SPOT_LIMIT * (i - 0.25) / n;
-      spawn(crowd, { x: -x, direction: 1, state: STATES.IDLE });
-      spawn(crowd, { x: x, direction: -1, state: STATES.IDLE });
+      [spawn(crowd, { x: -x, direction: 1, state: STATES.IDLE }),
+        spawn(crowd, { x: x, direction: -1, state: STATES.IDLE })].forEach(function (figure) {
+        figure.depth = pickDepth(figure);
+      });
     }
     return crowd;
   }
@@ -601,6 +603,28 @@
   // Moving
   // ---------------------------------------------------------------------------
 
+  // Depth across the plank: -1 is the back edge, 1 the front, 0 (or unset) the
+  // middle, where the items lie. Hashed rather than drawn from crowd.rng, so it
+  // does not disturb the crowd's other choices
+  function pickDepth(figure) {
+    figure.trips = (figure.trips || 0) + 1;
+    var v = Math.sin(figure.id * 12.9898 + figure.trips * 78.233) * 43758.5453;
+    return (v - Math.floor(v)) * 2 - 1;
+  }
+
+  // The depth a walk ends at: items are used in the middle, and sword fighters
+  // meet at their partner's depth
+  function planDepth(crowd, figure, plan) {
+    if (plan.kind === 'use' || plan.kind === 'fetch' || plan.carry) {
+      return 0;
+    }
+    if (plan.kind === 'spar') {
+      var partner = findFigure(crowd, plan.partnerId);
+      return (partner && partner.depth) || 0;
+    }
+    return pickDepth(figure);
+  }
+
   // Walk toward targetX at the figure's pace (times factor); true on arrival
   function walkTo(figure, targetX, dt, factor) {
     var gap = targetX - figure.x;
@@ -608,6 +632,12 @@
       figure.direction = gap > 0 ? 1 : -1;
     }
     var step = figure.speed * figure.speedJitter * (factor || 1) * dt;
+    // Crosses the plank's depth evenly over the walk, arriving at both together
+    if (isFiniteNumber(figure.depthTarget)) {
+      var share = Math.abs(gap) <= step + EPSILON ? 1 : step / Math.abs(gap);
+      var depth = figure.depth || 0;
+      figure.depth = depth + (figure.depthTarget - depth) * share;
+    }
     if (Math.abs(gap) <= step + EPSILON) {
       figure.x = targetX;
     } else {
@@ -624,6 +654,7 @@
     figure.state = STATES.STROLLING;
     figure.targetX = targetX;
     figure.plan = plan;
+    figure.depthTarget = planDepth(crowd, figure, plan);
     if (Math.abs(targetX - figure.x) > EPSILON) {
       figure.direction = targetX > figure.x ? 1 : -1;
     }
@@ -1771,6 +1802,7 @@
   // the centre line it is heading for
   function arrive(crowd, member, thetaRad) {
     var figure = spawn(crowd, { state: STATES.IDLE, alpha: 0, joinSide: false });
+    figure.depth = pickDepth(figure);
     var spot = member.pass ? null : pickSpot(crowd, figure);
     if (spot === null) {
       var direction = Math.abs(thetaRad) > Config.PHYSICS.GOLDEN_MEAN_RAD

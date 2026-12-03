@@ -1299,6 +1299,66 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 8-bit dissolve, for figures jumping off the plank
+  // ---------------------------------------------------------------------------
+  var pixelCanvas = null;
+
+  // How far a jumper has dissolved (0 whole, 1 gone), or null if not jumping
+  function getDissolve(person) {
+    if (!person || person.state !== 'jumping' || !person.jump) {
+      return null;
+    }
+    var duration = person.jump.arc.duration > 0 ? person.jump.arc.duration : 1;
+    return clamp((person.jump.elapsed / duration - 0.1) / 0.85, 0, 1);
+  }
+
+  function getPixelBlockPx(h) {
+    return Math.max(2, Math.round(h / 11));
+  }
+
+  // Draw paint(target) as square pixels of side block, a growing share of which
+  // (dissolve) are missing. box is the area painted, around the current origin.
+  // False if there is no offscreen canvas to read back (nothing is then drawn)
+  function drawDissolved(ctx, box, block, dissolve, seed, paint) {
+    if (typeof document === 'undefined' || !document.createElement) {
+      return false;
+    }
+    pixelCanvas = pixelCanvas || document.createElement('canvas');
+    var cols = Math.ceil(box.width / block);
+    var rows = Math.ceil(box.height / block);
+    pixelCanvas.width = cols; // Also clears it
+    pixelCanvas.height = rows;
+    var small = pixelCanvas.getContext && pixelCanvas.getContext('2d', { willReadFrequently: true });
+    if (!small || !small.getImageData) {
+      return false;
+    }
+    small.save();
+    small.scale(1 / block, 1 / block);
+    small.translate(-box.left, -box.top);
+    paint(small);
+    small.restore();
+    var image = small.getImageData(0, 0, cols, rows);
+    if (!image || !image.data) {
+      return false;
+    }
+    var data = image.data;
+    var gone = Math.floor(dissolve * 16) / 16; // Pixels drop out in steps
+    ctx.save();
+    for (var row = 0; row < rows; row++) {
+      for (var col = 0; col < cols; col++) {
+        var i = (row * cols + col) * 4;
+        if (data[i + 3] < 80 || hashUnit(seed + col * 0.731 + row * 1.913) < gone) {
+          continue;
+        }
+        ctx.fillStyle = 'rgb(' + data[i] + ',' + data[i + 1] + ',' + data[i + 2] + ')';
+        ctx.fillRect(box.left + col * block, box.top + row * block, block, block);
+      }
+    }
+    ctx.restore();
+    return true;
+  }
+
   // A carried item, held overhead by its carrier. False if the carrier is not
   // in the crowd (the item is then drawn where it lies)
   function drawCarriedObject(ctx, layout, physics, obj, r, elapsed, palette) {
@@ -1322,14 +1382,31 @@
     ctx.rotate(place.rotation);
     // Resting on the raised hands, just above the head
     ctx.translate(0, -h * 1.02);
-    drawItemShape(ctx, obj.tier, size, {
-      palette: palette,
-      scale: layout.scale,
-      shadowAlpha: 0,
-      steamAlpha: 0,
-      elapsed: elapsed,
-      seed: obj.id
-    });
+    function paint(target) {
+      drawItemShape(target, obj.tier, size, {
+        palette: palette,
+        scale: layout.scale,
+        shadowAlpha: 0,
+        steamAlpha: 0,
+        elapsed: elapsed,
+        seed: obj.id
+      });
+    }
+    // A jumper's item breaks up into pixels with it
+    var dissolve = getDissolve(carrier);
+    var drawn = false;
+    if (dissolve !== null) {
+      var fade = ctx.globalAlpha;
+      ctx.globalAlpha = 1;
+      drawn = drawDissolved(ctx, { left: -size * 2, top: -size * 3, width: size * 4, height: size * 4 },
+        getPixelBlockPx(h), dissolve, carrier.id || 1, paint);
+      if (!drawn) {
+        ctx.globalAlpha = fade;
+      }
+    }
+    if (!drawn) {
+      paint(ctx);
+    }
     ctx.restore();
     return true;
   }
@@ -2722,6 +2799,9 @@
     }
   }
 
+  var DECK_HALF_DEPTH = 0.27; // Of beamThickness; the top face spans 0.29 each way
+  var FRONT_DEPTH = 0.25; // Figures nearer than this are drawn before the items
+
   // Height in px of a figure's feet above the deck while it uses an item:
   // seated on top of a book. 0 for other uses, or if the item is not on the
   // plank
@@ -2768,7 +2848,13 @@
     if (person.state === 'using') {
       return Boolean(person.use) && person.use.kind === 'sit-on';
     }
-    return Boolean(person.hop);
+    return Boolean(person.hop) || (person.depth || 0) > FRONT_DEPTH;
+  }
+
+  // Px down the screen (square to the beam) from the middle of the deck to a
+  // figure's depth (see crowd.js pickDepth). Stays within the top face
+  function getDepthPx(person, layout) {
+    return clamp(person.depth || 0, -1, 1) * layout.beamThickness * DECK_HALF_DEPTH;
   }
 
   function lerp(from, to, t) {
@@ -2818,9 +2904,10 @@
       var landing = getGroundPosition(arc.toX, layout, h);
       // The arc is in beam units. Shift it so that it starts on the deck and
       // ends on the drawn ground, whose height depends on the screen
+      var startOffset = surfaceOffset - getDepthPx(person, layout);
       var startDx = arc.fromX * (Math.cos(theta) - 1) * layout.beamHalfLength +
-        Math.sin(theta) * surfaceOffset;
-      var startDy = -Math.cos(theta) * surfaceOffset;
+        Math.sin(theta) * startOffset;
+      var startDy = -Math.cos(theta) * startOffset;
       var endDx = landing.x - (layout.fulcrumX + arc.toX * layout.beamHalfLength);
       var endDy = landing.y - (layout.fulcrumY - arc.toY * layout.beamHalfLength);
 
@@ -2835,7 +2922,7 @@
     // Everyone else is on the deck, or in line with it walking off an end
     var pos = getObjectScreenPosition(person, layout, theta);
     // A hop, or up on or in an item: height above the deck, square to the beam
-    var lift = getLiftPx(person, physics, layout, h);
+    var lift = getLiftPx(person, physics, layout, h) - getDepthPx(person, layout);
     return {
       x: pos.x + Math.sin(theta) * lift,
       y: pos.y - Math.cos(theta) * lift,
@@ -3073,6 +3160,26 @@
     ctx.fill();
   }
 
+  // A jumper as vanishing pixels, in place of the smooth fade. False if that
+  // cannot be drawn here
+  function drawPixelFigure(ctx, h, entry) {
+    var fade = ctx.globalAlpha;
+    var ink = ctx.fillStyle;
+    ctx.globalAlpha = 1;
+    var drawn = drawDissolved(ctx, { left: -h, top: -h * 1.5, width: h * 2, height: h * 1.8 },
+      getPixelBlockPx(h), entry.dissolve, entry.seed, function (target) {
+        target.fillStyle = ink;
+        target.strokeStyle = ink;
+        target.lineCap = 'round';
+        target.lineJoin = 'round';
+        drawSilhouetteFigure(target, h, entry);
+      });
+    if (!drawn) {
+      ctx.globalAlpha = fade;
+    }
+    return drawn;
+  }
+
   // elapsed (optional): seconds, drives the idle movement and activities.
   // pass (optional): 'back' draws only the figures behind the items, 'front'
   // only those in front of them (see isInFrontOfItems); both by default
@@ -3129,6 +3236,7 @@
       queue.push({
         place: getCrowdPlacement(person, layout, theta, h, physics),
         alpha: alpha,
+        dissolve: getDissolve(person),
         swing: swing,
         pose: pose,
         rig: activity ? activity.rig : null,
@@ -3164,7 +3272,9 @@
       ctx.strokeStyle = palette.ink;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      drawSilhouetteFigure(ctx, h, entry);
+      if (entry.dissolve === null || !drawPixelFigure(ctx, h, entry)) {
+        drawSilhouetteFigure(ctx, h, entry);
+      }
       if (entry.speechMark) {
         drawSpeechMark(ctx, h, entry.facing, palette);
       }
