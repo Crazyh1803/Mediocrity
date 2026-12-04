@@ -267,6 +267,7 @@ function bootUI(options) {
     'js/config.js',
     'js/data.js',
     'js/physics.js',
+    'js/scheduler.js',
     'js/crowd.js',
     'js/renderer.js',
     'js/input.js',

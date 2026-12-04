@@ -573,6 +573,7 @@
       playtimeSeconds: 0,
       physics: null,
       crowd: null,
+      scheduler: null,
       input: null,
       hud: null
     };
@@ -1068,7 +1069,11 @@
       } else if (state.mode === null || state.mode === SCREENS.ARCADE) {
         tuning = getArcadeTuning();
       }
-      state.crowd = Mediocrity.Crowd.createCrowd({ tuning: tuning });
+      // One scheduler per session, so restarts keep what has been shown
+      if (!state.scheduler && Mediocrity.Scheduler) {
+        state.scheduler = Mediocrity.Scheduler.createScheduler();
+      }
+      state.crowd = Mediocrity.Crowd.createCrowd({ tuning: tuning, scheduler: state.scheduler });
       Mediocrity.Crowd.populateSides(state.crowd);
       state.physics.crowd = state.crowd.figures;
     }

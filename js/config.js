@@ -484,9 +484,27 @@
   // Side tags for the activity lists in js/data.js
   var SIDES = { WORK: 'work', FUN: 'fun' };
 
+  // When animations and conversations may start (js/scheduler.js). All times are
+  // seconds of play. A gap runs from one start to the next: at least
+  // MIN_GAP_SEC, random, averaging AVG_GAP_SEC (a little more in play, as
+  // someone has to be free to start). FIRST_SEC: wait before a session's first.
+  // Animations are the side actions, yoga, meditating, dancing and sword fights;
+  // conversations are talk groups and speech bubbles
+  var SCHEDULER = {
+    ANIMATION: { MIN_GAP_SEC: 25, AVG_GAP_SEC: 60, FIRST_SEC: 8 },
+    CONVERSATION: { MIN_GAP_SEC: 8, AVG_GAP_SEC: 20, FIRST_SEC: 0 },
+    ANIMATION_COOLDOWN_SEC: 240, // Before the same animation may start again
+    // Unseen animations are preferred only this long after the last new one
+    NEW_ANIMATION_GAP_SEC: 120,
+    // Play and work take turns; if the side whose turn it is cannot start for
+    // this long, the other may
+    SIDE_WAIT_SEC: 12
+  };
+
   Mediocrity.Config = {
     VERSION: '0.1.0',
     SIDES: SIDES,
+    SCHEDULER: SCHEDULER,
     ZEN: ZEN,
     ARCADE: ARCADE,
     AUDIO: AUDIO,

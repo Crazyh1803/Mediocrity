@@ -63,6 +63,12 @@
   // starts an item use or a carry once none has started for ITEM_MAX_GAP_SEC
   // or CARRY_MAX_GAP_SEC.
   //
+  // Scheduler (optional, scheduler.js): with one, actions, yoga, meditating,
+  // dancing, sword fights, talk groups and speech bubbles only start when it
+  // allows, one animation on its way at a time. The director then starts a talk
+  // only when a conversation is due. A talk group's first speech bubble is part
+  // of its conversation. Without one, nothing is held back.
+  //
   // Items: update() takes the things lying on the plank as plain
   // { id, x, radius, mass } in beam units.
   //   - use: one resident per item walks over and leans on it, sits on top of
@@ -343,6 +349,7 @@
 
   // options.rng: function returning a number in [0, 1); defaults to Math.random
   // options.waves: false turns commute waves off
+  // options.scheduler: from Scheduler.createScheduler (see Scheduler above)
   function createCrowd(options) {
     var opts = options || {};
     var rng = typeof opts.rng === 'function' ? opts.rng : Math.random;
@@ -350,6 +357,7 @@
       rng: rng,
       // Optional mode-specific settings
       tuning: opts.tuning || null,
+      scheduler: opts.scheduler || null,
       nextId: 1,
       figures: [], // Mutated in place, so the array can be shared
       timeToNextWave: opts.waves === false ? Infinity : nextWaveInterval(rng) * ((opts.tuning && opts.tuning.waveIntervalScale) || 1),
@@ -432,6 +440,45 @@
       });
     }
     return crowd;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scheduling
+  // ---------------------------------------------------------------------------
+
+  // Someone is walking to an animation that has not started yet. Read from the
+  // figures, so an abandoned walk never blocks the next one
+  function isAnimationPending(crowd) {
+    return crowd.figures.some(function (figure) {
+      return figure.state === STATES.STROLLING && Boolean(figure.plan) &&
+        (figure.plan.kind === 'act' || figure.plan.kind === 'spar');
+    });
+  }
+
+  function mayAnimate(crowd, side) {
+    return !crowd.scheduler ||
+      (Mediocrity.Scheduler.canAnimate(crowd.scheduler, side) && !isAnimationPending(crowd));
+  }
+
+  function isCooledDown(crowd, name) {
+    return !crowd.scheduler || Mediocrity.Scheduler.isCooledDown(crowd.scheduler, name);
+  }
+
+  function noteAnimation(crowd, name, side) {
+    if (crowd.scheduler) {
+      Mediocrity.Scheduler.recordAnimation(crowd.scheduler, name, side);
+    }
+  }
+
+  function mayConverse(crowd) {
+    return !crowd.scheduler ||
+      Mediocrity.Scheduler.isDue(crowd.scheduler, Mediocrity.Scheduler.CHANNELS.CONVERSATION);
+  }
+
+  function noteConversation(crowd) {
+    if (crowd.scheduler) {
+      Mediocrity.Scheduler.recordConversation(crowd.scheduler);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -859,7 +906,7 @@
   // a group formed.
   function startTalk(crowd, anchor, forced) {
     var settings = Config.CROWD;
-    if (!isFree(anchor)) {
+    if (!isFree(anchor) || !mayConverse(crowd)) {
       return false;
     }
     var sizes = settings.TALK_SIZE_MAX - settings.TALK_SIZE_MIN + 1;
@@ -932,6 +979,7 @@
       // Two are together already: they start at once, others join on arrival
       markGathered(crowd, group);
     }
+    noteConversation(crowd);
     return true;
   }
 
@@ -1077,7 +1125,8 @@
   // stand SPAR_GAP from it
   function startSpar(crowd, anchor, forced) {
     var settings = Config.CROWD;
-    if (!isFree(anchor) || !canWalk(crowd, forced)) {
+    if (!isFree(anchor) || !canWalk(crowd, forced) || !mayAnimate(crowd, Config.SIDES.FUN) ||
+        !isCooledDown(crowd, 'spar')) {
       return false;
     }
     var partners = crowd.figures.filter(function (other) {
@@ -1127,6 +1176,7 @@
     figure.direction = anchor.x > figure.x ? 1 : -1;
     anchor.direction = -figure.direction;
     crowd.stats.spars++;
+    noteAnimation(crowd, 'spar', Config.SIDES.FUN);
   }
 
   function updateSpars(crowd, dt) {
@@ -1574,9 +1624,11 @@
     if (!pose) {
       return false;
     }
-    if (settings.ANIMATED.indexOf(pose) !== -1) {
+    var animated = settings.ANIMATED.indexOf(pose) !== -1;
+    if (animated) {
       var span = spanAt(figure.x, 1, settings.ACTION_REACH[pose]);
-      if (!isPlaySpan(span) || !isSpanClear(crowd, span, [figure])) {
+      if (!isPlaySpan(span) || !isSpanClear(crowd, span, [figure]) ||
+          !mayAnimate(crowd, Config.SIDES.FUN) || !isCooledDown(crowd, pose)) {
         return false;
       }
     }
@@ -1588,6 +1640,9 @@
       figure.direction = randomDirection(crowd.rng);
     }
     count(crowd.stats.activities, name);
+    if (animated) {
+      noteAnimation(crowd, pose, Config.SIDES.FUN);
+    }
     return true;
   }
 
@@ -1621,6 +1676,7 @@
     figure.poseTime = activityTime(crowd.rng, 'act');
     count(crowd.stats.activities, 'act');
     count(crowd.stats.actions, activity.name);
+    noteAnimation(crowd, activity.name, activity.side);
   }
 
   function actHere(crowd, figure, activity) {
@@ -1650,12 +1706,14 @@
   }
 
   // Start an action from the list for the side the figure is on (so any walk to
-  // room stays on that side), preferring ones nobody else is doing. False
-  // without data.js, or if there is no room for any tried
+  // room stays on that side), preferring ones nobody else is doing, and among
+  // those the scheduler's choice. False without data.js, if the scheduler says
+  // not now, or if there is no room for any tried
   function startAction(crowd, figure) {
     var data = Mediocrity.Data;
-    var list = data && data.getActivities(taskSide(figure.x, figure.direction));
-    if (!list) {
+    var side = taskSide(figure.x, figure.direction);
+    var list = data && data.getActivities(side);
+    if (!list || !mayAnimate(crowd, side)) {
       return false;
     }
     var underWay = crowd.figures.map(function (other) {
@@ -1669,9 +1727,12 @@
     var choices = list.filter(function (activity) {
       return activity !== figure.activity && underWay.indexOf(activity) === -1;
     });
+    var pools = crowd.scheduler
+      ? Mediocrity.Scheduler.rankActivities(crowd.scheduler, choices) : [choices, []];
     var walkFirst = crowd.rng() < Config.CROWD.ACTION_WALK_CHANCE;
-    for (var i = 0; i < ACTION_TRIES && choices.length > 0; i++) {
-      var activity = choices.splice(Math.floor(crowd.rng() * choices.length), 1)[0];
+    for (var i = 0; i < ACTION_TRIES && pools[0].length + pools[1].length > 0; i++) {
+      var pool = pools[0].length > 0 ? pools[0] : pools[1];
+      var activity = pool.splice(Math.floor(crowd.rng() * pool.length), 1)[0];
       var started = walkFirst
         ? walkToAct(crowd, figure, activity) || actHere(crowd, figure, activity)
         : actHere(crowd, figure, activity) || walkToAct(crowd, figure, activity);
@@ -1774,7 +1835,7 @@
     var talking = crowd.groups.some(function (group) {
       return !group.gathered || group.timeLeft > 0;
     });
-    if (!talking) {
+    if (!talking && mayConverse(crowd)) {
       // Idle anchors with a free neighbour right beside them first, so the
       // new group can talk at once; otherwise in random order
       var anchors = crowd.figures.filter(isFree).map(function (figure) {
@@ -2039,6 +2100,16 @@
       WEIGHTED_STATES.indexOf(figure.state) !== -1;
   }
 
+  // The gathered talk group both are talking in, if it has had no speech bubble
+  // yet; otherwise null
+  function unheardGroup(crowd, a, b) {
+    if (!a.talk || !b.talk || a.talk.groupId !== b.talk.groupId) {
+      return null;
+    }
+    var group = findGroup(crowd, a.talk.groupId);
+    return group && group.gathered && !group.heard ? group : null;
+  }
+
   function updateSpeech(crowd, dt) {
     crowd.speechTime += dt;
     var now = crowd.speechTime;
@@ -2072,6 +2143,7 @@
     var first;
     var second;
     var closest = SPEECH_RANGE + EPSILON;
+    var due = mayConverse(crowd);
     for (var i = 0; i < crowd.figures.length; i++) {
       var a = crowd.figures[i];
       if (now < a.nextSpeechAt || !canSpeakNearby(a)) {
@@ -2080,7 +2152,8 @@
       for (var j = i + 1; j < crowd.figures.length; j++) {
         var b = crowd.figures[j];
         var distance = Math.abs(a.x - b.x);
-        if (distance < closest && now >= b.nextSpeechAt && canSpeakNearby(b)) {
+        if (distance < closest && now >= b.nextSpeechAt && canSpeakNearby(b) &&
+            (due || unheardGroup(crowd, a, b))) {
           first = a;
           second = b;
           closest = distance;
@@ -2089,6 +2162,13 @@
     }
     if (!first) {
       return;
+    }
+
+    var group = unheardGroup(crowd, first, second);
+    if (group) {
+      group.heard = true;
+    } else {
+      noteConversation(crowd);
     }
 
     crowd.speech = {
@@ -2110,6 +2190,9 @@
     var theta = isFiniteNumber(thetaRad) ? thetaRad : 0;
     crowd.items = objects || [];
     crowd.events.length = 0;
+    if (crowd.scheduler) {
+      Mediocrity.Scheduler.update(crowd.scheduler, dt);
+    }
 
     moveWalkers(crowd, dt);
     flyJumpers(crowd, dt);

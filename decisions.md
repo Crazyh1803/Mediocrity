@@ -1,5 +1,11 @@
 # Decisions
 
+## Scheduler: when animations and conversations start
+- `js/scheduler.js` gates side actions, yoga, meditating, dancing and sword fights ("animations"), and talk groups and speech bubbles ("conversations"). Item uses, carries, standing poses and walking are not gated. Tuning: `Config.SCHEDULER`.
+- Gaps run start to start in play time. An animation starts when the figure begins performing, and only one is on its way at a time.
+- Play and work take turns; the other side may go if the side due cannot start for `SIDE_WAIT_SEC`. Side rules are unchanged.
+- One scheduler per page load (survives restarts and mode changes, not saved). A talk group's first speech bubble counts as part of that conversation. The director no longer keeps someone talking at every moment.
+
 ## Task sides: play left, work right
 - A task's list follows where it happens, not where the figure spawned (replaces "Figures keep their side for life" below). Its whole span must stay on that half of `CENTRE_LINE_X`; walks to find room stay on the same half.
 - Yoga, meditating, dancing, sword fighting and reading an item are play (left only). Leaning, sitting, carrying, talking, standing poses and strolling are allowed on both sides.

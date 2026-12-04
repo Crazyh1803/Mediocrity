@@ -25,6 +25,7 @@ const SEEDED_RANDOM = `(function (seed) {
 
 // seed (optional): replaces Math.random in the game with a seeded generator
 // options.difficulty (optional): Arcade difficulty (default Medium)
+// options.scheduler: load js/scheduler.js too
 // options.lean: keep the Arcade lean on. Off by default, since these tests
 // check the crowd and the lean would tip the beam within minutes.
 function bootGame(seed, options) {
@@ -58,7 +59,8 @@ function bootGame(seed, options) {
     vm.runInContext(SEEDED_RANDOM + '(' + Number(seed) + ');', context);
   }
 
-  for (const file of ['js/config.js', 'js/physics.js', 'js/crowd.js', 'js/main.js']) {
+  const scheduling = opts.scheduler ? ['js/scheduler.js'] : [];
+  for (const file of ['js/config.js', 'js/physics.js', ...scheduling, 'js/crowd.js', 'js/main.js']) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8'), context, { filename: file });
   }
 
@@ -266,6 +268,21 @@ test('the crowd holds still while the game is paused', () => {
 
   assert.equal(figure.x, 0.2);
   assert.equal(state.crowd.timeToNextWave, timer);
+});
+
+test('one scheduler lasts the session: a restart keeps what has been shown', () => {
+  const game = bootGame(1, { scheduler: true });
+  const { state, app } = game;
+  const scheduler = state.crowd.scheduler;
+  assert.ok(scheduler);
+  stepSeconds(game, 60);
+  const shown = Object.keys(scheduler.shown);
+  assert.ok(scheduler.time > 0);
+
+  app.restart();
+
+  assert.equal(state.crowd.scheduler, scheduler);
+  assert.deepEqual(Object.keys(scheduler.shown), shown);
 });
 
 test('restart empties the beam and starts a fresh crowd', () => {
