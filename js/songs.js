@@ -63,19 +63,19 @@
       stems: [
         {
           id: 'other',
-          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_other.m4a',
+          src: DIR + 'Dusty Crate Loop (Tighter Trim)_other.m4a',
           slackers: FULL,
           overachievers: FULL
         },
         {
           id: 'bass',
-          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_bass.m4a',
+          src: DIR + 'Dusty Crate Loop (Tighter Trim)_bass.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         },
         {
           id: 'drums',
-          src: DIR + 'Dusty Crate Loop (Tight Grit Mix)_drums.m4a',
+          src: DIR + 'Dusty Crate Loop (Tighter Trim)_drums.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         }

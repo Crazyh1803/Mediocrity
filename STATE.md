@@ -29,6 +29,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 
 ## Broken or unfinished
 - Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). The four-song update and its test changes have not been run (node blocked). Midnight Hangang's vocals file is much smaller than its other stems; check that it is full length and stays in sync.
+- Run 272: Dusty Crate Loop now uses the `(Tighter Trim)` stems; not tested or heard. The brief said two tracks were updated, but no other new stems were found in the project.
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer is a later milestone (tapping the clock currently drops an item).
 
@@ -46,6 +47,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #272 Updated two audio Tracks: claude_code, done; js/songs.js
 - #254 Plan: Add at least 50 more mini conversations, ranging from mundan: claude_code, done
 - #249 Follow-up: Refine Stick Figure Actions: claude_code, done; .ai/reviews/20261203-095924-claude.md, .ai/reviews/latest.md, decisions.md +3 more
 - #248 Follow-up: Refine Stick Figure Actions: claude_code, done; decisions.md, js/crowd.js, notes/stick_dialogue.md +1 more
@@ -53,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #244 Update Audio Tracks: claude_code, done; decisions.md, js/renderer.js, js/songs.js +2 more
 - #242 Plan 232, step 10: Independent review: gemini, done
 - #241 Plan 232, step 9: Record the split decision: gemini, done; decisions.md
-- #240 Plan 232, step 8: Tests for sides and dialogue: claude_code, done; tests/sides_dialogue.test.js
