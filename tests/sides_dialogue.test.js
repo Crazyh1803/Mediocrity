@@ -149,7 +149,7 @@ test('the starting residents split evenly between the two sides', () => {
   }
 });
 
-test('commuters join the side they head for, keep it for life, and only do its actions', () => {
+test('commuters join the side they head for, and their activity always matches their crowd side', () => {
   const crowd = Crowd.createCrowd({ rng: seeded(11) });
   const joined = new Map();
   const seen = new Set();
@@ -158,8 +158,7 @@ test('commuters join the side they head for, keep it for life, and only do its a
     for (const f of crowd.figures) {
       const first = joined.get(f.id);
       if (first) {
-        assert.equal(f.crowdSide, first.side);
-        assertOnSide(f, first.side);
+        assertOnSide(f, f.crowdSide);
         continue;
       }
       // Newcomers are still at the centre, with their destination set

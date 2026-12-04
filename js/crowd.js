@@ -4,12 +4,13 @@
   // Crowd silhouettes. Requires config.js, then physics.js, to be loaded first.
   // With data.js loaded too, figures get an activity from its lists.
   //
-  // Crowd sides: a figure spawned left of the centre line (CENTRE_LINE_X) is on
-  // the fun side, right of it on the work side: figure.crowdSide (Config.SIDES),
-  // kept for life wherever the figure walks; figures of either side mix and
-  // talk. This is not figure.side, which is where the figure is now.
-  // figure.activity is an entry from its side's list, a new one each time the
-  // figure starts an action.
+  // Task sides: play only happens left of the centre line (CENTRE_LINE_X), work
+  // only right of it, and a task's whole span stays on its half. A figure's
+  // action comes from the list for where it is when it picks one. Yoga,
+  // meditating, dancing, sword fighting and reading are play too.
+  // figure.crowdSide (Config.SIDES) is the side of its latest figure.activity
+  // (at first, of where it was spawned or is heading); figures walk anywhere.
+  // This is not figure.side, which is where the figure is now.
   //
   // No actions on top of each other: acting, posing in motion, talking, sword
   // fighting and using an item each cover a span of the plank (getActionSpan),
@@ -379,9 +380,7 @@
   // Put a figure on the side of the centre line that x is on (on the line: the
   // side it faces), with an activity from that side's list (null without data.js)
   function joinCrowdSide(crowd, figure, x) {
-    var offset = x - Config.CROWD.CENTRE_LINE_X;
-    var left = Math.abs(offset) > EPSILON ? offset < 0 : figure.direction < 0;
-    figure.crowdSide = left ? Config.SIDES.FUN : Config.SIDES.WORK;
+    figure.crowdSide = taskSide(x, figure.direction);
     figure.activity = Mediocrity.Data ? Mediocrity.Data.pickActivity(figure.crowdSide, crowd.rng) : null;
   }
 
@@ -449,6 +448,23 @@
 
   function activityReach(activity) {
     return (activity && activity.reach) || Config.CROWD.ACTION_REACH.act;
+  }
+
+  // The task side at x; on the centre line, the side faced
+  function taskSide(x, direction) {
+    var offset = x - Config.CROWD.CENTRE_LINE_X;
+    var left = Math.abs(offset) > EPSILON ? offset < 0 : direction < 0;
+    return left ? Config.SIDES.FUN : Config.SIDES.WORK;
+  }
+
+  // True if span lies wholly on that task side's half of the plank
+  function isOnTaskSide(span, side) {
+    var centre = Config.CROWD.CENTRE_LINE_X;
+    return side === Config.SIDES.FUN ? span[1] <= centre + EPSILON : span[0] >= centre - EPSILON;
+  }
+
+  function isPlaySpan(span) {
+    return isOnTaskSide(span, Config.SIDES.FUN);
   }
 
   // [from, to] covered by what a figure is doing, or is walking somewhere to
@@ -1079,6 +1095,7 @@
     for (var i = 0; i < sides.length; i++) {
       var spot = anchor.x + sides[i] * settings.SPAR_GAP;
       if (!isSpotFree(crowd, spot, partner) ||
+          !isPlaySpan(spanAt(anchor.x, sides[i], reach)) || !isPlaySpan(spanAt(spot, -sides[i], reach)) ||
           !isSpanClear(crowd, spanAt(anchor.x, sides[i], reach), [anchor, partner]) ||
           !isSpanClear(crowd, spanAt(spot, -sides[i], reach), [anchor, partner])) {
         continue;
@@ -1187,8 +1204,9 @@
   // Where a figure stands to use item that way, or null if there is no room
   function getUseSpot(crowd, figure, item, kind) {
     function open(x) {
-      return isSpotFree(crowd, x, figure, item.id) &&
-        isSpanClear(crowd, spanAt(x, 1, Config.CROWD.ACTION_REACH.use), [figure]);
+      var span = spanAt(x, 1, Config.CROWD.ACTION_REACH.use);
+      return isSpotFree(crowd, x, figure, item.id) && (kind !== 'read' || isPlaySpan(span)) &&
+        isSpanClear(crowd, span, [figure]);
     }
     if (isOnItemUse(kind)) {
       return open(item.x) ? item.x : null;
@@ -1553,9 +1571,14 @@
   function startPose(crowd, figure, name) {
     var settings = Config.CROWD;
     var pose = name === 'pose' ? randomPick(crowd.rng, settings.POSES) : name;
-    if (!pose || (settings.ANIMATED.indexOf(pose) !== -1 &&
-        !isSpanClear(crowd, spanAt(figure.x, 1, settings.ACTION_REACH[pose]), [figure]))) {
+    if (!pose) {
       return false;
+    }
+    if (settings.ANIMATED.indexOf(pose) !== -1) {
+      var span = spanAt(figure.x, 1, settings.ACTION_REACH[pose]);
+      if (!isPlaySpan(span) || !isSpanClear(crowd, span, [figure])) {
+        return false;
+      }
     }
     clearActivity(figure);
     figure.state = STATES.POSING;
@@ -1568,12 +1591,13 @@
     return true;
   }
 
-  // True if activity, at x facing direction, stays on the plank and covers no
-  // other action
+  // True if activity, at x facing direction, stays on the plank and on its own
+  // side of the centre line, and covers no other action
   function isRoomToAct(crowd, figure, activity, x, direction) {
     var span = spanAt(x, direction, activityReach(activity));
     return span[0] >= Config.CROWD.PLANK_LEFT_X - EPSILON &&
-      span[1] <= Config.CROWD.PLANK_RIGHT_X + EPSILON && isSpanClear(crowd, span, [figure]);
+      span[1] <= Config.CROWD.PLANK_RIGHT_X + EPSILON && isOnTaskSide(span, activity.side) &&
+      isSpanClear(crowd, span, [figure]);
   }
 
   // A direction to face for activity at x, the preferred one if it fits; 0 if
@@ -1592,6 +1616,7 @@
     figure.state = STATES.POSING;
     figure.pose = 'action';
     figure.activity = activity;
+    figure.crowdSide = activity.side;
     figure.direction = direction;
     figure.poseTime = activityTime(crowd.rng, 'act');
     count(crowd.stats.activities, 'act');
@@ -1624,11 +1649,12 @@
     return true;
   }
 
-  // Start one of the figure's side's actions, preferring ones nobody else is
-  // doing. False without data.js, or if there is no room for any tried
+  // Start an action from the list for the side the figure is on (so any walk to
+  // room stays on that side), preferring ones nobody else is doing. False
+  // without data.js, or if there is no room for any tried
   function startAction(crowd, figure) {
     var data = Mediocrity.Data;
-    var list = data && data.getActivities(figure.crowdSide);
+    var list = data && data.getActivities(taskSide(figure.x, figure.direction));
     if (!list) {
       return false;
     }

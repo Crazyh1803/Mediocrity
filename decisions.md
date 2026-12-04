@@ -1,5 +1,9 @@
 # Decisions
 
+## Task sides: play left, work right
+- A task's list follows where it happens, not where the figure spawned (replaces "Figures keep their side for life" below). Its whole span must stay on that half of `CENTRE_LINE_X`; walks to find room stay on the same half.
+- Yoga, meditating, dancing, sword fighting and reading an item are play (left only). Leaning, sitting, carrying, talking, standing poses and strolling are allowed on both sides.
+
 ## Plan 232 (Milestone 1): fun/work crowd split and cross-centre dialogue
 - **Sides:** left side is fun activities (`Config.SIDES.FUN`, `'fun'`), right side is work activities (`Config.SIDES.WORK`, `'work'`). Each figure keeps its spawn-side affiliation and activity pose or prop via `Data.pickActivity(side)`.
 - **Dialogue:** nearby figures can talk on the same side or across the centre line using `notes/stick_dialogue.md`, one speech bubble at a time with cooldowns. Run 248 grew the script to 35 pairs, mostly everyday chat about the figures' made-up lives (pets, family, hobbies) with the original game-talk pairs mixed in; pairs still play in order and wrap.

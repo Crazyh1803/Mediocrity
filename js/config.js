@@ -120,8 +120,8 @@
 
     SILHOUETTE_MASS: CROWD_MASS,
     SPAWN_X: 0.0, // Beam centre
-    // The centre line: figures spawned left of it belong to SIDES.FUN, right of
-    // it to SIDES.WORK (see crowd.js). They may still walk across it
+    // The centre line: play (SIDES.FUN) happens only left of it, work
+    // (SIDES.WORK) only right of it (see crowd.js). Figures may walk across it
     CENTRE_LINE_X: 0.0,
     // How far past a plank end a figure walking off it goes, fading out, before
     // it leaves the scene
@@ -156,7 +156,7 @@
     ROUTINE_WAIT_MIN_SEC: 2.0,
     ROUTINE_WAIT_MAX_SEC: 6.0,
     ROUTINE_WEIGHTS: {
-      act: 5, // one of its side's actions (Data.WORK / Data.FUN)
+      act: 5, // an action for the side it is on (Data.FUN left, Data.WORK right)
       pose: 1, // sit, stretch, hands on hips...: see POSES
       stroll: 1.5, // walk to another spot on the plank
       talk: 1.5, // gather a group of 2-3 and talk

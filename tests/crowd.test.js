@@ -221,7 +221,7 @@ for (const name of ['yoga', 'meditate', 'dance']) {
   test('a resident can ' + name + ' in place, then is idle again', () => {
     withCrowdConfig({ ROUTINE_WEIGHTS: { [name]: 1 } }, () => {
       const crowd = Crowd.createCrowd({ rng: seeded(7), waves: false });
-      const [figure] = residents(crowd, [0.3]);
+      const [figure] = residents(crowd, [-0.3]); // Play: left side only
       runUntil(crowd, 10, () => figure.state === POSING);
       assert.equal(figure.pose, name);
       const x = figure.x;
@@ -238,11 +238,11 @@ test('two residents sword fight, facing each other a sword apart, then part', ()
   withCrowdConfig({ ROUTINE_WEIGHTS: { spar: 1 } }, () => {
     const crowd = Crowd.createCrowd({ rng: seeded(8), waves: false });
     // Others stay put so a walk may start
-    const still = residents(crowd, [-0.8, -0.7, -0.6, -0.5]);
+    const still = residents(crowd, [0.8, 0.7, 0.6, 0.5]);
     still.forEach((f) => { f.state = STANDING; });
     // A pair right beside each other: the director has them talk first
-    residents(crowd, [-0.3, -0.25]);
-    const [a, b] = residents(crowd, [0.3, 0.6]);
+    residents(crowd, [0.3, 0.25]);
+    const [a, b] = residents(crowd, [-0.3, -0.6]); // Play: left side only
     runUntil(crowd, 30, () => a.state === SPARRING && b.state === SPARRING &&
       a.spar.ready && b.spar.ready);
     assert.ok(a.spar && b.spar && a.spar.ready, 'they fought');
@@ -286,8 +286,10 @@ function useOne(tier, kind, seed = 10) {
     const crowd = Crowd.createCrowd({ rng: seeded(seed), waves: false });
     const still = residents(crowd, [-0.85, -0.75, -0.65, -0.55]);
     still.forEach((f) => { f.state = STANDING; });
-    const [figure] = residents(crowd, [0.1]);
-    const thing = item(50, tier, 0.45);
+    // Reading is play, so its item lies on the left
+    const mirror = kind === 'read' ? -1 : 1;
+    const [figure] = residents(crowd, [0.1 * mirror]);
+    const thing = item(50, tier, 0.45 * mirror);
     const lifts = [];
     runUntil(crowd, 30, () => {
       lifts.push(figure.lift || 0);
