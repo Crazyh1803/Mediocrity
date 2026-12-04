@@ -47,6 +47,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #273 Plan: Rebalance work and play tasks so that only play tasks happen: claude_code, done
 - #272 Updated two audio Tracks: claude_code, done; js/songs.js
 - #254 Plan: Add at least 50 more mini conversations, ranging from mundan: claude_code, done
 - #249 Follow-up: Refine Stick Figure Actions: claude_code, done; .ai/reviews/20261203-095924-claude.md, .ai/reviews/latest.md, decisions.md +3 more
@@ -54,4 +55,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #247 Refine Stick Figure Actions: claude_code, done; decisions.md, js/config.js, js/crowd.js +8 more
 - #244 Update Audio Tracks: claude_code, done; decisions.md, js/renderer.js, js/songs.js +2 more
 - #242 Plan 232, step 10: Independent review: gemini, done
-- #241 Plan 232, step 9: Record the split decision: gemini, done; decisions.md
