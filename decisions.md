@@ -1,5 +1,14 @@
 # Decisions
 
+## Scheduler tuning values
+Seconds of play, in `Config.SCHEDULER`. Picked from the Plan 273 brief and code reasoning; not yet playtested.
+- **Animations, minimum 25 / average 60:** inside the briefed 20–30 and 45–90. Gaps are drawn evenly from 25 to 95; an action lasts 8–15, so each one has quiet around it.
+- **Conversations, minimum 8 / average 20:** gaps from 8 to 32, so talk comes about three times as often and carries the quiet stretches.
+- **First start, 8 for animations and 0 for talk:** talk opens the session; the first animation follows soon after.
+- **Cooldown 240:** "several minutes"; one animation can start at most twice in any first 5 minutes.
+- **New-animation gap 120:** spaces out preferred debuts so the roughly 40 animations are not spent early. It is a preference: an unseen one may still play if no seen one is available.
+- **Side wait 12:** keeps play and work taking turns without stalling when the side due has no room or no free figure.
+
 ## Scheduler: when animations and conversations start
 - `js/scheduler.js` gates side actions, yoga, meditating, dancing and sword fights ("animations"), and talk groups and speech bubbles ("conversations"). Item uses, carries, standing poses and walking are not gated. Tuning: `Config.SCHEDULER`.
 - Gaps run start to start in play time. An animation starts when the figure begins performing, and only one is on its way at a time.
