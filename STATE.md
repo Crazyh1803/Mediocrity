@@ -24,13 +24,13 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover leaning on the mug and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
 - Impact sounds (`js/sound.js`, `Mediocrity.Audio`): WebAudio synth, 11 materials from `notes/impact_sounds.md`; each tier's `material` is in `js/data.js` (metal, ceramic, paper). `js/main.js` plays one per `land` event; AudioContext starts on the first user gesture; start muted with `Config.AUDIO.MUTED`. Tests pass; not yet heard in a browser. No default material: an unknown one is silent.
-- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md) for four songs by `DJ Cipher D` (`Porch Light Glow`, `Dusty Crate Loop`, `Midnight Hangang`, `Seoul Rain`). Drums and bass thin near the Golden Mean edge on both sides and cut once crossed; melody (and Midnight Hangang's vocals) stays. Long menu lists grow the panel and shrink cards on short windows (`computeScreenLayout`). `Mediocrity.Settings` persists volumes and excluded tracks in `localStorage` (`mediocrity.settings`), and `Music.next()`/`prev()` skip excluded tracks. `Music.setPaused`/`isPaused`/`position`/`onChange` drive the jukebox.
+- Music (`js/songs.js` data, `js/music.js` = `Mediocrity.Music`): looping `<audio>` stems with per-side tilt mix curves (see decisions.md) for four songs by `DJ Cipher D` (`Porch Light Glow`, `Dusty Crate Loop`, `Midnight Hangang`, `Seoul Loop`; 3 stems each). Drums and bass thin near the Golden Mean edge on both sides and cut once crossed; the melody stays. Long menu lists grow the panel and shrink cards on short windows (`computeScreenLayout`). `Mediocrity.Settings` persists volumes and excluded tracks in `localStorage` (`mediocrity.settings`), and `Music.next()`/`prev()` skip excluded tracks. `Music.setPaused`/`isPaused`/`position`/`onChange` drive the jukebox.
 - Jukebox bar (`js/jukebox.js`, `Mediocrity.Jukebox`, styles in `styles.css`): DOM bar pinned top-centre on every screen (own row under the top buttons below 720 px wide) with previous / play-pause / next, an elapsed-time LCD (blinks while paused) and a scrolling `N. Artist - Title` marquee. Settings shows Music/SFX volume and a `Background Tracks` row (`n/m In rotation`) that opens the `tracks` screen: one row per song (title; artist · In rotation/Off · Now playing), tap to toggle, at least one stays on.
 - `tests/physics.test.js` covers torque, damping, mass tiers, zones, soft reset, playtime clock, jump arcs, and classic-script/`file://` checks on `index.html` and `js/*.js`; `goldenMeanStreak` resets on leaving the Golden Mean and in `resetWorld`.
 
 ## Broken or unfinished
-- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open). The four-song update and its test changes have not been run (node blocked). Midnight Hangang's vocals file is much smaller than its other stems; check that it is full length and stays in sync.
-- Run 272: Dusty Crate Loop now uses the `(Tighter Trim)` stems; not tested or heard. The brief said two tracks were updated, but no other new stems were found in the project.
+- Settings volume controls use stepped buttons (automated `localStorage` persistence tests pass; browser check still open).
+- Run 278 (new Midnight Hangang stems, no vocals; Seoul Loop replaces Seoul Rain) and run 272 (Dusty Crate Loop `(Tighter Trim)`): not tested or heard; stem durations not checked (node and ffprobe needed approval).
 - Crowd, not started: overachiever figure (one brisk walker to `x = ±0.92` who stands there), cleanup crew (carry off expired items).
 - Playtime is not saved between sessions; Vibe Pack drawer is a later milestone (tapping the clock currently drops an item).
 
@@ -48,6 +48,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #278 Updated Audio: claude_code, done; decisions.md, js/songs.js, tests/music.test.js +1 more
 - #277 Plan 273, step 4: Independent review: gemini, done
 - #276 Plan 273, step 3: Tests and notes for the scheduler and side rules: claude_code, done; .ai/reviews/20261204-161321-claude.md, .ai/reviews/latest.md, decisions.md +1 more
 - #275 Plan 273, step 2: Timing scheduler for animations and conversations: claude_code, done; .ai/reviews/20261204-161026-claude.md, .ai/reviews/latest.md, decisions.md +8 more
@@ -55,4 +56,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #273 Plan: Rebalance work and play tasks so that only play tasks happen: claude_code, done
 - #272 Updated two audio Tracks: claude_code, done; js/songs.js
 - #254 Plan: Add at least 50 more mini conversations, ranging from mundan: claude_code, done
-- #249 Follow-up: Refine Stick Figure Actions: claude_code, done; .ai/reviews/20261203-095924-claude.md, .ai/reviews/latest.md, decisions.md +3 more

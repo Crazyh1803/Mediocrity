@@ -1010,7 +1010,7 @@ test('Settings screen persists volumes and track exclusions across reload and sk
 
   // Cannot exclude the last remaining enabled track from Settings
   button('track-midnight-hangang').click();
-  button('track-seoul-rain').click();
+  button('track-seoul-loop').click();
   button('track-dusty-crate-loop').click();
   assert.equal(ui.Mediocrity.Settings.isTrackEnabled('dusty-crate-loop'), true);
 
@@ -1032,7 +1032,7 @@ test('Settings screen persists volumes and track exclusions across reload and sk
   assert.deepEqual(plain(reloaded.Mediocrity.Settings.get()), {
     musicVolume: 0.1,
     sfxVolume: 0.2,
-    excluded: ['porch-light-glow', 'midnight-hangang', 'seoul-rain']
+    excluded: ['porch-light-glow', 'midnight-hangang', 'seoul-loop']
   });
   assert.equal(reloaded.Mediocrity.Music.currentSong(), 'dusty-crate-loop');
 

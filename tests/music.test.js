@@ -285,13 +285,13 @@ test('every audio file in assets/audio/ is registered and Dusty Crate Loop loads
   assert.equal(elements.length - beforeCount, 3);
 });
 
-test('Midnight Hangang and Seoul Rain are registered; every track is by DJ Cipher D', () => {
+test('Midnight Hangang and Seoul Loop are registered; every track is by DJ Cipher D', () => {
   const { game } = boot();
   assert.ok(game.Songs.list.every((song) => song.artist === 'DJ Cipher D'));
 
   const expected = {
-    'midnight-hangang': ['other', 'bass', 'drums', 'vocals'],
-    'seoul-rain': ['other', 'bass', 'drums']
+    'midnight-hangang': ['other', 'bass', 'drums'],
+    'seoul-loop': ['other', 'bass', 'drums']
   };
   const past = (game.Config.PHYSICS.GOLDEN_MEAN_DEG + 0.1) * DEG;
   for (const [id, stemIds] of Object.entries(expected)) {
@@ -389,7 +389,7 @@ test('excluded tracks are skipped by Music.next(), loop wrap-around, and rotatio
   const { game, elements, gesture } = boot(null, { storage });
   gesture();
   game.Settings.setTrackEnabled('midnight-hangang', false);
-  game.Settings.setTrackEnabled('seoul-rain', false);
+  game.Settings.setTrackEnabled('seoul-loop', false);
 
   // With two tracks enabled, next() alternates between them
   assert.equal(game.Music.currentSong(), 'porch-light-glow');

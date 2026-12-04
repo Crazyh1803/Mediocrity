@@ -88,51 +88,44 @@
       stems: [
         {
           id: 'other',
-          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_other.m4a',
+          src: DIR + 'Midnight Hangang_other.m4a',
           slackers: FULL,
           overachievers: FULL
         },
         {
           id: 'bass',
-          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_bass.m4a',
+          src: DIR + 'Midnight Hangang_bass.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         },
         {
           id: 'drums',
-          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_drums.m4a',
+          src: DIR + 'Midnight Hangang_drums.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
-        },
-        {
-          id: 'vocals',
-          src: DIR + 'Midnight Hangang (Counter-Beat Bass Groove)_vocals.m4a',
-          // Vocals carry through with the melody
-          slackers: FULL,
-          overachievers: FULL
         }
       ]
     },
     {
-      id: 'seoul-rain',
-      title: 'Seoul Rain',
+      id: 'seoul-loop',
+      title: 'Seoul Loop',
       artist: ARTIST,
       stems: [
         {
           id: 'other',
-          src: DIR + 'Seoul Rain_other.m4a',
+          src: DIR + 'Seoul Loop (Tight)_other.m4a',
           slackers: FULL,
           overachievers: FULL
         },
         {
           id: 'bass',
-          src: DIR + 'Seoul Rain_bass.m4a',
+          src: DIR + 'Seoul Loop (Tight)_bass.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         },
         {
           id: 'drums',
-          src: DIR + 'Seoul Rain_drums.m4a',
+          src: DIR + 'Seoul Loop (Tight)_drums.m4a',
           slackers: CUT_AT_EDGE,
           overachievers: CUT_AT_EDGE
         }
