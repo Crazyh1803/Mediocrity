@@ -12,6 +12,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Custom hand-drawn Canvas renderer (`js/renderer.js`): textured backdrop with analog grain/dust overlay, stippled ground shadow, rounded walnut fulcrum, 2.5D wooden beam, pulsing `#F4C97A` Golden Mean bracket (`|theta| <= 4.5 deg`), translucent drop-preview with alignment guide, and 3 Everyday Desk shapes with falling streaks, landing settle, and soft-reset mist dissolve.
 - Desktop & touch drop controls (`js/input.js`): horizontal mouse hover ghost preview + alignment guide, Left-Click drop, mouse wheel & `1`/`2`/`3` weight-tier switching, mobile touch-and-drag with lift-to-drop isolated from HUD dock taps, and `240 ms` drop debouncing.
 - Screen manager & opening title menu (`js/main.js`, `js/renderer.js`, `js/hud.js`, `js/input.js`, `index.html`): opens on `title` with Zen Mode, Arcade, Settings, and Credits (copy from `notes/menu_copy.md`). Menus support mouse, touch, and keyboard, with Back on every non-title screen. Credits shows a thank-you, two external links that open in new tabs, and a helper credits placeholder. The game loop runs only after `startMode()`.
+- Android port (`android/`, see its README): Android Studio project (Java, AGP 8.7, SDK 26–35) whose `MainActivity` runs the unchanged game full-screen in a WebView. Gradle's `syncWebGame` copies `index.html`, `styles.css`, `js/` and the loaded assets into the APK on every build, so nothing is duplicated. Served via `WebViewAssetLoader` (`localStorage` and audio work), with no restart on rotation. Phone Back maps to the game's Back, and on the title screen it exits. Audio and timers pause in the background through `res/raw/lifecycle_shim.js`, and Credits links open in the browser. Not built (no JDK/SDK on this machine; the Gradle wrapper isn't committed), and `tests/android.test.js` hasn't been run yet.
 - Player-facing copy and Vibe Pack unlock times live in `js/data.js` (from `notes/ui_copy.md` and GDD section 6; Slacker/Overachiever drift labels removed).
 
 ## Crowd and HUD
@@ -36,8 +37,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 
 ## Next
 - Run `node --test tests/` (runs 224–226, the actions, task-sides and scheduler changes untested; the seeded crowd tests are the likeliest to need tuning; run 226 updated the Settings test and added a jukebox test in `tests/screens.test.js`). Check in a browser that the jukebox bar does not crowd the title heading or the game HUD in portrait. New `tests/main.test.js` checks expect a tip within ±15% of 120 / 90 / 45 s with no drops; the crowd tests there switch the lean off.
-- Listen in a browser: title/menu navigation, stems in sync, fade speed, mix levels against impact sounds.
-- Open `index.html` on desktop and in a narrow portrait window to check title menu, the 40 actions and their spacing, and fading carriers.
+- Listen in a browser (title/menu navigation, stems in sync, fade speed, mix against impact sounds); open `index.html` on desktop and in a narrow portrait window to check the title menu, the 40 actions and their spacing, and fading carriers. Build the Android app in Android Studio and play it on a phone (touch aiming, Back, music pausing on Home).
 - Check the HUD on desktop and a phone-sized window; run `node .hud-check/check.js` (temporary, git-ignored), then delete `.hud-check/`.
 
 ## Watch out for
@@ -48,6 +48,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #280 Android Port: claude_code, done; android/.gitignore, android/README.md, android/app/build.gradle +11 more
 - #278 Updated Audio: claude_code, done; decisions.md, js/songs.js, tests/music.test.js +1 more
 - #277 Plan 273, step 4: Independent review: gemini, done
 - #276 Plan 273, step 3: Tests and notes for the scheduler and side rules: claude_code, done; .ai/reviews/20261204-161321-claude.md, .ai/reviews/latest.md, decisions.md +1 more
@@ -55,4 +56,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #274 Plan 273, step 1: Enforce side rules for play and work tasks: claude_code, done; .ai/reviews/20261204-160620-claude.md, .ai/reviews/latest.md, decisions.md +5 more
 - #273 Plan: Rebalance work and play tasks so that only play tasks happen: claude_code, done
 - #272 Updated two audio Tracks: claude_code, done; js/songs.js
-- #254 Plan: Add at least 50 more mini conversations, ranging from mundan: claude_code, done

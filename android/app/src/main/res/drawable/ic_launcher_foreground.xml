@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A level seesaw: walnut fulcrum, wooden beam, gold Golden Mean bracket. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Golden Mean bracket -->
+    <path
+        android:fillColor="#F4C97A"
+        android:pathData="M46,40h16v3h-16z M46,40h3v8h-3z M59,40h3v8h-3z" />
+    <!-- Beam -->
+    <path
+        android:fillColor="#C87A5A"
+        android:pathData="M28,51h52a2,2 0,0 1,2 2v2a2,2 0,0 1,-2 2h-52a2,2 0,0 1,-2 -2v-2a2,2 0,0 1,2 -2z" />
+    <!-- Fulcrum -->
+    <path
+        android:fillColor="#2B2825"
+        android:pathData="M54,57l11,17h-22z" />
+    <!-- Ground -->
+    <path
+        android:fillColor="#8E9B82"
+        android:pathData="M36,74h36v3h-36z" />
+</vector>

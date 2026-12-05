@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#2B2825</color>
+    <color name="cream">#E6DEC8</color>
+    <color name="terracotta">#C87A5A</color>
+    <color name="gold">#F4C97A</color>
+
+    <style name="Theme.Mediocrity" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="colorPrimary">@color/terracotta</item>
+        <item name="colorAccent">@color/gold</item>
+    </style>
+</resources>
