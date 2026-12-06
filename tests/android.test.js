@@ -147,3 +147,27 @@ test('liveWallpaper build option defaults off and configures a separate variant'
   assert.match(gradle, /versionNameSuffix '-wallpaper'/);
   assert.match(gradle, /resValue 'string', 'app_name', 'Mediocrity Wallpaper'/);
 });
+
+test('wallpaper service and metadata exist only in the liveWallpaper variant', () => {
+  const mainManifest = read('android/app/src/main/AndroidManifest.xml');
+  assert.doesNotMatch(mainManifest, /ZenWallpaperService/);
+  assert.doesNotMatch(mainManifest, /BIND_WALLPAPER/);
+  assert.doesNotMatch(mainManifest, /android\.service\.wallpaper\.WallpaperService/);
+
+  const wallpaperManifest = read('android/app/src/liveWallpaper/AndroidManifest.xml');
+  assert.match(wallpaperManifest, /android:name="com\.mediocrity\.game\.ZenWallpaperService"/);
+  assert.match(wallpaperManifest, /android:exported="true"/);
+  assert.match(wallpaperManifest, /android:permission="android\.permission\.BIND_WALLPAPER"/);
+  assert.match(wallpaperManifest, /android:name="android\.service\.wallpaper\.WallpaperService"/);
+  assert.match(wallpaperManifest, /android:name="android\.service\.wallpaper"/);
+  assert.match(wallpaperManifest, /android:resource="@xml\/wallpaper"/);
+
+  const wallpaperXml = read('android/app/src/liveWallpaper/res/xml/wallpaper.xml');
+  assert.match(wallpaperXml, /<wallpaper\b/);
+  assert.match(wallpaperXml, /android:thumbnail="@mipmap\/ic_launcher"/);
+  assert.match(
+    wallpaperXml,
+    /android:settingsActivity="com\.mediocrity\.game\.WallpaperSettingsActivity"/
+  );
+  assert.ok(fs.existsSync(path.join(ROOT, 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')));
+});
