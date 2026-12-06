@@ -5,9 +5,9 @@
     "model": "haiku",
     "run_id": 292
   },
-  "status": "draft",
+  "status": "running",
   "created_at": "2026-12-06T18:45:12+00:00",
-  "last_run_id": null,
+  "last_run_id": 297,
   "steps": [
     {
       "number": 1,
@@ -28,8 +28,8 @@
       "no_free": false,
       "uses": "",
       "given_input": "",
-      "status": "pending",
-      "run_id": null
+      "status": "running",
+      "run_id": 297
     },
     {
       "number": 2,
@@ -257,5 +257,6 @@
       "status": "pending",
       "run_id": null
     }
-  ]
+  ],
+  "approved_at": "2026-12-06T19:37:47+00:00"
 }
