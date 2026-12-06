@@ -16,6 +16,20 @@ Requirements: Android Studio (Ladybug or newer) with Android SDK 35 and JDK 17.
 3. To publish, use **Build > Generate Signed App Bundle** with your own keystore. Keep keystores out
    of git; `.gitignore` already excludes them.
 
+## Live wallpaper (optional)
+Build the wallpaper variant with `./gradlew assembleDebug -PliveWallpaper=true` (default is `false`,
+so a normal build is unchanged). It makes a separate app, `com.mediocrity.game.wallpaper`
+("Mediocrity Wallpaper"), and its APK is `app/build/outputs/apk/liveWallpaper/debug/app-liveWallpaper-debug.apk`.
+
+To set it: install that APK and tap its icon, which opens the system live wallpaper chooser with
+Mediocrity preselected. Press **Set wallpaper**. You can also pick it from the phone's
+Wallpaper settings.
+
+The zen flag: the wallpaper loads the game as `index.html?wallpaper=1`, which sets
+`Config.ZEN.NO_DROPS`. The game runs in Zen mode, but touches and clicks no longer drop weights, so
+the crowd and the beam just carry on. In a browser, open `index.html?wallpaper=1` to see the same
+thing; without the flag, Zen drops objects as usual.
+
 ## How it behaves on a phone
 - It's served from `https://appassets.androidplatform.net/assets/www/` through `WebViewAssetLoader`,
   so `localStorage` (Settings and track choices) and `<audio>` work the same way they do in a

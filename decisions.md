@@ -1,5 +1,8 @@
 # Decisions
 
+## Live wallpaper: opt-in variant, no object dropping
+Built only with `-PliveWallpaper=true` (separate `liveWallpaper` flavor and app id), so the default build is unchanged. It runs Zen with `?wallpaper=1`, which sets `Config.ZEN.NO_DROPS`: the player can't drop objects, because a wallpaper is ambient and touches on a home screen shouldn't start play.
+
 ## Scheduler tuning values
 Seconds of play, in `Config.SCHEDULER`. Picked from the Plan 273 brief and code reasoning; not yet playtested.
 - **Animations, minimum 25 / average 60:** inside the briefed 20–30 and 45–90. Gaps are drawn evenly from 25 to 95; an action lasts 8–15, so each one has quiet around it.
