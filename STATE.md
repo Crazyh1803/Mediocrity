@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #306 Plan 292, step 10: Independent review: codex, done
 - #305 Plan 292, step 9: Document the wallpaper build option: claude_code, done; android/README.md, decisions.md
 - #304 Plan 292, step 8: Test the zen flag and both Gradle variants: gemini, done; tests/screens.test.js
 - #303 Plan 292, step 7: Add a settings activity for the wallpaper: claude_code, done; android/app/src/liveWallpaper/AndroidManifest.xml, android/app/src/main/java/com/mediocrity/game/WallpaperSettingsActivity.java, android/app/src/main/res/values/strings.xml
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #301 Plan 292, step 5: Register the wallpaper service in the manifest: gemini, done; android/app/src/liveWallpaper/AndroidManifest.xml, android/app/src/liveWallpaper/res/xml/wallpaper.xml, android/app/src/liveWallpaper/res/xml/zen_wallpaper.xml +1 more
 - #300 Plan 292, step 4: Add WallpaperService that hosts zen mode: claude_code, done; android/app/src/liveWallpaper/AndroidManifest.xml, android/app/src/liveWallpaper/java/com/mediocrity/game/ZenWallpaperService.java, android/app/src/liveWallpaper/res/xml/zen_wallpaper.xml
 - #299 Plan 292, step 3: Write wallpaper label and description copy: ollama, done; notes/wallpaper_copy.md
-- #298 Plan 292, step 2: Add wallpaper build option to Gradle: gemini, done; android/app/build.gradle, android/gradle.properties, tests/android.test.js
