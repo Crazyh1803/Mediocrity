@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #296 Build debug APK: android_build, done
 - #295 Build debug APK: android_build, done
 - #294 Build debug APK: android_build, done
 - #293 Build debug APK: android_build, done
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #291 Build debug APK: android_build, done
 - #290 Follow-up: Android Build: claude_code, done
 - #289 Android Build: claude_code, done
-- #288 Plan 254, step 6: Independent review: codex, done
