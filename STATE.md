@@ -48,6 +48,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #282 Build debug APK: android_build, done
 - #281 Android Port: claude_code, done; android/README.md, android/app/src/main/AndroidManifest.xml, tests/android.test.js
 - #280 Android Port: claude_code, done; android/.gitignore, android/README.md, android/app/build.gradle +11 more
 - #278 Updated Audio: claude_code, done; decisions.md, js/songs.js, tests/music.test.js +1 more
@@ -55,4 +56,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #276 Plan 273, step 3: Tests and notes for the scheduler and side rules: claude_code, done; .ai/reviews/20261204-161321-claude.md, .ai/reviews/latest.md, decisions.md +1 more
 - #275 Plan 273, step 2: Timing scheduler for animations and conversations: claude_code, done; .ai/reviews/20261204-161026-claude.md, .ai/reviews/latest.md, decisions.md +8 more
 - #274 Plan 273, step 1: Enforce side rules for play and work tasks: claude_code, done; .ai/reviews/20261204-160620-claude.md, .ai/reviews/latest.md, decisions.md +5 more
-- #273 Plan: Rebalance work and play tasks so that only play tasks happen: claude_code, done
