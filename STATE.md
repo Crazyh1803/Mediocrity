@@ -48,6 +48,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #284 Plan 254, step 2: Draft 25 whimsical mini conversations: ollama, done; notes/mini_conversations_whimsical.md
 - #283 Plan 254, step 1: Draft 25 mundane mini conversations: ollama, done; notes/mini_conversations_mundane.md
 - #282 Build debug APK: android_build, done
 - #281 Android Port: claude_code, done; android/README.md, android/app/src/main/AndroidManifest.xml, tests/android.test.js
@@ -55,4 +56,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #278 Updated Audio: claude_code, done; decisions.md, js/songs.js, tests/music.test.js +1 more
 - #277 Plan 273, step 4: Independent review: gemini, done
 - #276 Plan 273, step 3: Tests and notes for the scheduler and side rules: claude_code, done; .ai/reviews/20261204-161321-claude.md, .ai/reviews/latest.md, decisions.md +1 more
-- #275 Plan 273, step 2: Timing scheduler for animations and conversations: claude_code, done; .ai/reviews/20261204-161026-claude.md, .ai/reviews/latest.md, decisions.md +8 more
