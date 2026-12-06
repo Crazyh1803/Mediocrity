@@ -85,3 +85,6 @@ Replaces the crossing, occupancy, turn-taking, hangout and refill rules of plans
 - **Size thresholds:** items up to `SMALL_OBJECT_MAX_RADIUS` (light) are hopped; items from `LARGE_OBJECT_MIN_RADIUS` up (medium, heavy) can be leaned on; anything between is walked past.
 - **Hopping:** a figure walking on the plank (commuter or resident) may hop a small item (`HOP_CHANCE`) along a `figure.lift` arc (`HOP_HEIGHT`) starting and landing on the plank (`HOP_CLEARANCE`), unless the landing is past where it is going.
 - **Leaning:** a figure staying `on-plank` (or idle on the plank) may lean beside a large item just ahead (`posing` + `LEAN_POSE`, `LEAN_CHANCE`, `LEAN_DURATION_*` s), then returns to its state; the lean ends early if the item goes.
+
+## Conversations live in notes/
+Mini conversations are kept in `notes/` (mundane, whimsical, stick dialogue) and loaded into the `SPEECH_LINES` pool in `js/crowd.js`.

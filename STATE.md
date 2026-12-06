@@ -21,6 +21,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Timing (`js/scheduler.js`, tuning in `Config.SCHEDULER`, see `decisions.md`): animations and conversations start on a session-long schedule, so the plank is much calmer than before; not yet run (`tests/scheduler.test.js`, `tests/pacing.test.js` for sides, gaps and cooldowns together) or seen in a browser.
 - Residents stroll, talk in groups, pose, perform their side's actions and spar in pairs. They lean on objects, sit on books, and read notes. The director prioritizes an item use when one is overdue.
 - Carried objects weigh at the carrier while on the plank. If walking off either end would exceed the balance limit, a resident can jump from a safe takeoff point. The carried item fades and is removed with the resident.
+- Conversation pool grew by 50 mini conversations (25 mundane, 25 whimsical; 35 to 85 pairs in `SPEECH_LINES`, `js/crowd.js`). Source notes: `notes/mini_conversations_mundane.md` and `notes/mini_conversations_whimsical.md`. Only each draft's opening A/B pair is played.
 - `tests/sides_dialogue.test.js` and `tests/conversation_pool.test.js` pass, covering `Data.pickActivity(side)`, the side split, dialogue range/cooldowns, unique IDs, 2–4 alternating A/B lines, 50+ new conversations, no back-to-back repeats, and small pools.
 - Three seeded five-minute game-loop tests check crowd activity, item use and carries. Single-drop tests cover leaning on the mug and light-item removal. Renderer tests cover activities, fading jumpers and starting spacing in portrait.
 - HUD (`js/hud.js`, painted on canvas with transparent buttons in `#hud-root`): spirit-level bar with spring bubble (the drifting side pulses; no side name labels), status whispers, 3-icon weight dock, `HH:MM:SS PLAYED` + lock + progress bar, mute button (`state.muted`, `HUD.onMuteChange`, calls `Mediocrity.Audio.setMuted`).
@@ -48,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #287 Plan 254, step 5: Record the milestone in project notes (milestone 1): claude_code, done; decisions.md
 - #286 Plan 254, step 4: Test the conversation pool: gemini, done; tests/conversation_pool.test.js, tests/sides_dialogue.test.js
 - #285 Plan 254, step 3: Wire new conversations into the game pool: claude_code, done; js/crowd.js
 - #284 Plan 254, step 2: Draft 25 whimsical mini conversations: ollama, done; notes/mini_conversations_whimsical.md
@@ -55,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #282 Build debug APK: android_build, done
 - #281 Android Port: claude_code, done; android/README.md, android/app/src/main/AndroidManifest.xml, tests/android.test.js
 - #280 Android Port: claude_code, done; android/.gitignore, android/README.md, android/app/build.gradle +11 more
-- #278 Updated Audio: claude_code, done; decisions.md, js/songs.js, tests/music.test.js +1 more
