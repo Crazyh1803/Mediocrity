@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #288 Plan 254, step 6: Independent review: codex, done
 - #287 Plan 254, step 5: Record the milestone in project notes (milestone 1): claude_code, done; decisions.md
 - #286 Plan 254, step 4: Test the conversation pool: gemini, done; tests/conversation_pool.test.js, tests/sides_dialogue.test.js
 - #285 Plan 254, step 3: Wire new conversations into the game pool: claude_code, done; js/crowd.js
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #283 Plan 254, step 1: Draft 25 mundane mini conversations: ollama, done; notes/mini_conversations_mundane.md
 - #282 Build debug APK: android_build, done
 - #281 Android Port: claude_code, done; android/README.md, android/app/src/main/AndroidManifest.xml, tests/android.test.js
-- #280 Android Port: claude_code, done; android/.gitignore, android/README.md, android/app/build.gradle +11 more
