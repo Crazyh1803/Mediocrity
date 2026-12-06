@@ -6,6 +6,11 @@
         android:required="true" />
 
     <application>
+        <activity
+            android:name="com.mediocrity.game.WallpaperSettingsActivity"
+            android:exported="true"
+            android:label="@string/app_name" />
+
         <service
             android:name="com.mediocrity.game.ZenWallpaperService"
             android:exported="true"

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mediocrity</string>
+    <!-- Placeholder: notes/wallpaper_copy.md has no copy yet; replace with its line 3. -->
+    <string name="wallpaper_settings_hint">Choose Mediocrity as your live wallpaper.</string>
 </resources>
