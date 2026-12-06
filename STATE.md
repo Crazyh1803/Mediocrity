@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #297 Plan 292, step 1: Find zen mode and its drop logic: claude_code, done; js/config.js, js/input.js
 - #296 Build debug APK: android_build, done
 - #295 Build debug APK: android_build, done
 - #294 Build debug APK: android_build, done
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #292 Plan: Add an option to the android build that allows the user to a: claude_code, done
 - #291 Build debug APK: android_build, done
 - #290 Follow-up: Android Build: claude_code, done
-- #289 Android Build: claude_code, done

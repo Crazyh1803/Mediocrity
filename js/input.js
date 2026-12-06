@@ -440,6 +440,10 @@
       if (appState.paused) {
         return false;
       }
+      // Wallpaper mode (?wallpaper=1): Zen runs with player dropping off
+      if (appState.mode === 'zen' && cfg.ZEN && cfg.ZEN.NO_DROPS) {
+        return false;
+      }
       if (inputState.dropCooldown > 0) {
         return false;
       }

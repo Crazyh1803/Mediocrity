@@ -422,6 +422,14 @@
     THEMES: [{ id: 'everyday_desk', label: 'Everyday Desk' }], // Theme screen entries
     NO_FAIL: true, // The beam never tips into a soft reset
     MAX_TILT_FRACTION: 0.9, // Beam is held below this fraction of the tipping angle
+    // Wallpaper: Zen with player dropping off. Set true here, or open with ?wallpaper=1
+    NO_DROPS: (function () {
+      try {
+        return /[?&]wallpaper=(1|true)(&|$)/.test(window.location.search || '');
+      } catch (err) {
+        return false;
+      }
+    }()),
     WAVE_INTERVAL_SCALE: 2.5, // Commute waves come this many times less often
     WAVE_SIZE_MAX: 2, // Fewer commuters per wave (min is 1)
     MAX_FIGURES: 8, // Waves wait while the plank holds this many
