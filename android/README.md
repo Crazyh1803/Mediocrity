@@ -20,9 +20,9 @@ Requirements: Android Studio (Ladybug or newer) with Android SDK 35 and JDK 17.
 - It's served from `https://appassets.androidplatform.net/assets/www/` through `WebViewAssetLoader`,
   so `localStorage` (Settings and track choices) and `<audio>` work the same way they do in a
   browser. No network permission is needed.
-- It runs full-screen, keeps the screen on, and handles both portrait and landscape (the game's own
-  layout code handles each). The activity isn't recreated on rotation, so a run survives turning
-  the phone.
+- It runs full-screen, keeps the screen on, and is locked to landscape (`sensorLandscape` in the
+  manifest: opens horizontal, and flips between the two landscape directions with the sensor).
+  The activity isn't recreated on rotation, so a run survives flipping the phone.
 - **Back** works like the game's Back on menus and in play (in play it returns to the menu). On the
   title screen, Back leaves the app.
 - Going home, locking the phone or taking a call pauses the music and timers. They resume when you

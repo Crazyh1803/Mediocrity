@@ -127,3 +127,9 @@ test('shim Back is safe before the game has booted', () => {
   const { window } = bootShim();
   assert.equal(window.__mediocrityAndroid.back(), false);
 });
+
+test('activity is locked to landscape and survives rotation', () => {
+  const manifest = read('android/app/src/main/AndroidManifest.xml');
+  assert.match(manifest, /android:screenOrientation="sensorLandscape"/);
+  assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*"/);
+});
