@@ -7,7 +7,7 @@
   },
   "status": "running",
   "created_at": "2026-12-06T18:45:12+00:00",
-  "last_run_id": 302,
+  "last_run_id": 303,
   "steps": [
     {
       "number": 1,
@@ -147,7 +147,7 @@
       "no_free": false,
       "uses": "",
       "given_input": "",
-      "status": "running",
+      "status": "done",
       "run_id": 302
     },
     {
@@ -171,8 +171,8 @@
       "no_free": false,
       "uses": "",
       "given_input": "",
-      "status": "pending",
-      "run_id": null
+      "status": "running",
+      "run_id": 303
     },
     {
       "number": 8,
