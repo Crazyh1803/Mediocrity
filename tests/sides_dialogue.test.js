@@ -37,6 +37,32 @@ const LINES = fs.readFileSync(path.join(ROOT, 'notes/stick_dialogue.md'), 'utf8'
   .filter((row) => row.includes('|'))
   .map((row) => row.split('|')[1].trim());
 
+function loadMiniOpeningLines(file) {
+  const opening = [];
+  let inConv = false;
+  let taken = 0;
+  for (const raw of fs.readFileSync(path.join(ROOT, file), 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('## ')) {
+      inConv = true;
+      taken = 0;
+      continue;
+    }
+    if (inConv && taken < 2) {
+      opening.push(line.replace(/^[AB]:\s+/, '').replace(/[\u2018\u2019]/g, "'"));
+      taken++;
+    }
+  }
+  return opening;
+}
+
+const ALL_LINES = [
+  ...LINES,
+  ...loadMiniOpeningLines('notes/mini_conversations_mundane.md'),
+  ...loadMiniOpeningLines('notes/mini_conversations_whimsical.md')
+];
+
 // Mulberry32: small seedable generator
 function seeded(seed) {
   let a = seed >>> 0;
@@ -292,24 +318,24 @@ test('with no reply possible, the talk ends and both cool down', () => {
   }
 });
 
-test('exchanges work through the lines of notes/stick_dialogue.md in pairs, then wrap', () => {
-  assert.ok(LINES.length >= 40, 'expected a varied script, got ' + LINES.length + ' lines');
-  assert.equal(LINES.length % 2, 0, 'every line needs a reply');
+test('exchanges work through the full dialogue pool in pairs, then wrap', () => {
+  assert.ok(ALL_LINES.length >= 140, 'expected a varied script, got ' + ALL_LINES.length + ' lines');
+  assert.equal(ALL_LINES.length % 2, 0, 'every line needs a reply');
   const crowd = quietCrowd();
   stand(crowd, 0.2);
   stand(crowd, 0.3);
   const heard = [];
   let last = null;
   // One pair takes two lines plus the cooldown
-  const limit = (LINES.length / 2 + 2) * (2 * LINE_SEC + COOLDOWN_SEC + 1);
-  while (heard.length < LINES.length + 2 && crowd.speechTime < limit) {
+  const limit = (ALL_LINES.length / 2 + 2) * (2 * LINE_SEC + COOLDOWN_SEC + 1);
+  while (heard.length < ALL_LINES.length + 2 && crowd.speechTime < limit) {
     Crowd.update(crowd, STEP, 0);
     if (crowd.speech && crowd.speech !== last) {
       heard.push(crowd.speech.text);
     }
     last = crowd.speech;
   }
-  assert.deepEqual(heard, [...LINES, LINES[0], LINES[1]]);
+  assert.deepEqual(heard, [...ALL_LINES, ALL_LINES[0], ALL_LINES[1]]);
 });
 
 test('idle residents can talk too', () => {
