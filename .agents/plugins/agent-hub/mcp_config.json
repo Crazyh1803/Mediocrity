@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "agent-hub": {
-      "command": "C:/Users/dwhit/AgentHub/.venv/Scripts/python.exe",
+      "command": "C:/Users/dwhit/AgentHub/.venv/Scripts/pythonw.exe",
       "args": [
         "-m",
         "app.mcp_server",
