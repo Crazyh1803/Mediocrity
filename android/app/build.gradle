@@ -9,6 +9,9 @@ plugins {
 // of the browser build.
 def gameRoot = rootProject.file('..')
 def webGameOut = layout.buildDirectory.dir('generated/webgame')
+def liveWallpaperEnabled = providers.gradleProperty('liveWallpaper')
+        .map { it.trim().equalsIgnoreCase('true') }
+        .getOrElse(false)
 
 def syncWebGame = tasks.register('syncWebGame', Sync) {
     description = 'Copies the web game from the project root into the APK assets.'
@@ -33,6 +36,18 @@ android {
         targetSdk 35
         versionCode 1
         versionName '1.0'
+    }
+
+    if (liveWallpaperEnabled) {
+        flavorDimensions += 'mode'
+        productFlavors {
+            liveWallpaper {
+                dimension 'mode'
+                applicationIdSuffix '.wallpaper'
+                versionNameSuffix '-wallpaper'
+                resValue 'string', 'app_name', 'Mediocrity Wallpaper'
+            }
+        }
     }
 
     buildTypes {

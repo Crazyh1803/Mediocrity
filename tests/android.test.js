@@ -133,3 +133,17 @@ test('activity is locked to landscape and survives rotation', () => {
   assert.match(manifest, /android:screenOrientation="sensorLandscape"/);
   assert.match(manifest, /android:configChanges="[^"]*orientation[^"]*"/);
 });
+
+test('liveWallpaper build option defaults off and configures a separate variant', () => {
+  const props = read('android/gradle.properties');
+  assert.match(props, /^liveWallpaper=false\s*$/m);
+
+  const gradle = read('android/app/build.gradle');
+  assert.match(gradle, /gradleProperty\('liveWallpaper'\)/);
+  assert.match(gradle, /applicationId 'com\.mediocrity\.game'/);
+  assert.match(gradle, /versionName '1\.0'/);
+  assert.match(gradle, /if \(liveWallpaperEnabled\)/);
+  assert.match(gradle, /applicationIdSuffix '\.wallpaper'/);
+  assert.match(gradle, /versionNameSuffix '-wallpaper'/);
+  assert.match(gradle, /resValue 'string', 'app_name', 'Mediocrity Wallpaper'/);
+});
