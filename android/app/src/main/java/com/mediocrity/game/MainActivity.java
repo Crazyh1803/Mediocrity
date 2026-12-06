@@ -1,7 +1,9 @@
 package com.mediocrity.game;
 
 import android.annotation.SuppressLint;
+import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -54,6 +56,21 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Wallpaper variant only (the bool is false in the default build): the app
+        // icon opens the live wallpaper chooser instead of the game.
+        if (getResources().getBoolean(R.bool.open_wallpaper_chooser)) {
+            Intent chooser = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+            chooser.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    new ComponentName(this, "com.mediocrity.game.ZenWallpaperService"));
+            try {
+                startActivity(chooser);
+            } catch (ActivityNotFoundException e) {
+                startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
+            }
+            finish();
+            return;
+        }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
