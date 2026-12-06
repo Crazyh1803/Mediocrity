@@ -248,6 +248,7 @@ function bootUI(options) {
     cancelAnimationFrame(id) {
       canceledRafIds.push(id);
     },
+    location: { search: opts.search || '' },
     document: doc
   };
   if (opts.storage) {
@@ -946,6 +947,89 @@ test('Zen Mode starts from theme select, stays calmer, and never fails under sus
     ui.app.stepOnce();
   }
   assert.ok(ui.state.physics.softResetCount >= 1, 'Arcade triggers soft reset under heavy imbalance');
+});
+
+test('wallpaper flag disables object dropping in Zen mode while default Zen still drops objects', () => {
+  // Default Zen mode (no wallpaper flag) still drops objects on mouse and touch
+  const defaultUi = bootUI();
+  assert.equal(defaultUi.Mediocrity.Config.ZEN.NO_DROPS, false);
+  defaultUi.app.startMode('zen');
+  defaultUi.app.stepOnce();
+  assert.equal(defaultUi.Mediocrity.Input.getState().canDropNow, true);
+
+  defaultUi.gameCanvas.dispatch('pointerdown', {
+    pointerType: 'mouse',
+    button: 0,
+    clientX: 640,
+    clientY: 300
+  });
+  assert.equal(defaultUi.state.physics.objects.length, 1, 'default Zen drops an object on click');
+
+  for (let i = 0; i < 20; i++) {
+    defaultUi.app.stepOnce();
+  }
+  defaultUi.gameCanvas.dispatch('pointerdown', {
+    pointerType: 'touch',
+    pointerId: 11,
+    clientX: 700,
+    clientY: 300
+  });
+  defaultUi.dispatchWindow('pointerup', {
+    pointerType: 'touch',
+    pointerId: 11,
+    clientX: 700,
+    clientY: 300
+  });
+  assert.equal(defaultUi.state.physics.objects.length, 2, 'default Zen drops an object on touch lift');
+
+  // Unrelated or falsy query strings leave NO_DROPS off
+  assert.equal(bootUI({ search: '?wallpaper=0' }).Mediocrity.Config.ZEN.NO_DROPS, false);
+
+  // Wallpaper query flags turn object dropping off in Zen mode
+  for (const search of ['?wallpaper=1', '?wallpaper=true']) {
+    const wp = bootUI({ search });
+    assert.equal(wp.Mediocrity.Config.ZEN.NO_DROPS, true, `${search} sets Config.ZEN.NO_DROPS`);
+    wp.app.startMode('zen');
+    wp.app.stepOnce();
+    assert.equal(wp.Mediocrity.Input.getState().canDropNow, false, `${search} reports canDropNow=false`);
+
+    wp.gameCanvas.dispatch('pointerdown', {
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 640,
+      clientY: 300
+    });
+    assert.equal(wp.state.physics.objects.length, 0, `${search} blocks mouse drop in Zen`);
+
+    wp.gameCanvas.dispatch('pointerdown', {
+      pointerType: 'touch',
+      pointerId: 12,
+      clientX: 700,
+      clientY: 300
+    });
+    wp.dispatchWindow('pointerup', {
+      pointerType: 'touch',
+      pointerId: 12,
+      clientX: 700,
+      clientY: 300
+    });
+    assert.equal(wp.state.physics.objects.length, 0, `${search} blocks touch drop in Zen`);
+
+    assert.equal(wp.Mediocrity.Input.triggerDrop(0, 'test'), null, `${search} blocks triggerDrop in Zen`);
+    assert.equal(wp.state.physics.objects.length, 0);
+
+    // Arcade mode is unaffected by the Zen wallpaper flag
+    wp.app.startMode('arcade');
+    wp.app.stepOnce();
+    assert.equal(wp.Mediocrity.Input.getState().canDropNow, true);
+    wp.gameCanvas.dispatch('pointerdown', {
+      pointerType: 'mouse',
+      button: 0,
+      clientX: 640,
+      clientY: 300
+    });
+    assert.equal(wp.state.physics.objects.length, 1, `${search} still allows drops in Arcade`);
+  }
 });
 
 test('Settings screen persists volumes and track exclusions across reload and skips excluded tracks on play', () => {
