@@ -1,0 +1,84 @@
+{
+  "description": "For the live background, we can remove the items we don't need (music settings, the drop items, the back button) and make the beam and people just a bit larger.",
+  "planned_by": {
+    "agent": "claude_code",
+    "model": "haiku",
+    "run_id": 317
+  },
+  "status": "draft",
+  "created_at": "2026-12-07T05:59:26+00:00",
+  "last_run_id": null,
+  "steps": [
+    {
+      "number": 1,
+      "title": "Remove music settings, drop items and back button",
+      "worker": "agent",
+      "input": "In the Mediocrity game (project root), make these removals, touching only what they need: (1) remove the music settings from the live background and its settings screen, including the music toggle or controls in index.html, js/hud.js, js/music.js, js/jukebox.js and the Android WallpaperSettingsActivity.java and wallpaper flag resources if they hold music settings; (2) remove the drop items, the item-dropping behaviour and their spawn, render and input code (js/crowd.js, js/main.js, js/physics.js, js/data.js, js/config.js and related UI); (3) remove the back button from the UI in index.html, js/hud.js and js/input.js, and any handler that only it used. Keep the rest of the background, sound and scene working, and do not remove shared code that other features still use. Do not change beam or people size in this step. Run the project's tests or syntax checks if they exist.",
+      "reason": "game logic and UI code need an agent",
+      "after": [],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "needs": "",
+      "install": "",
+      "no_free": false,
+      "uses": "",
+      "given_input": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 2,
+      "title": "Enlarge the beam and the people slightly",
+      "worker": "agent",
+      "input": "In the Mediocrity game (project root), after the removals from step 1, make the light beam and the people a bit larger, about 15 to 20 percent. Find the beam's size or scale in js/renderer.js and js/config.js (and any beam drawing in js/main.js), and the people's size or scale in js/crowd.js and js/config.js. Change only the size constants or scale factors, keep their positions, animation and collision behaviour consistent (rescale any size-dependent spacing or bounds so people still fit the scene), and avoid touching the removed features. Run the project's tests or syntax checks if they exist, and state the old and new values in your report.",
+      "reason": "sizing change in game code needs an agent",
+      "after": [
+        1
+      ],
+      "file": null,
+      "task_type": "code",
+      "verdict": "ok",
+      "note": "",
+      "hint": "",
+      "final": false,
+      "agent": "",
+      "needs": "",
+      "install": "",
+      "no_free": false,
+      "uses": "",
+      "given_input": "",
+      "status": "pending",
+      "run_id": null
+    },
+    {
+      "number": 3,
+      "title": "Independent review",
+      "worker": "agent",
+      "input": "Review everything this plan built, as a reviewer who wrote none of it. Check that it works, matches what each step asked for, and has no bugs. List each problem as HIGH, MED or LOW with the file and line. Do not change any files.",
+      "reason": "every plan is reviewed by an agent that did none of it",
+      "after": [
+        1,
+        2
+      ],
+      "file": null,
+      "task_type": "review",
+      "verdict": "ok",
+      "note": "added by the hub: an agent that worked on none of this plan's steps reviews it",
+      "hint": "",
+      "final": true,
+      "agent": "",
+      "needs": "",
+      "install": "",
+      "no_free": false,
+      "uses": "",
+      "given_input": "",
+      "status": "pending",
+      "run_id": null
+    }
+  ]
+}
