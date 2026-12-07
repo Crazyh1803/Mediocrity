@@ -246,6 +246,46 @@ test('drifting stems snap back to the first stem, across the loop seam', () => {
   assert.equal(far.currentTime, 99.98);
 });
 
+test('resync ignores drift within 0.15s and skips buffering or seeking stems', () => {
+  const { game, elements, gesture } = boot();
+  gesture();
+  const [leader, slight, buffered] = elements;
+  leader.currentTime = 10.0;
+  slight.currentTime = 10.1; // within 0.15s tolerance
+  slight.readyState = 4;
+  buffered.currentTime = 12.0; // drifted, but still buffering
+  buffered.readyState = 2;
+
+  settle(game.Music, 0, 1.05);
+  assert.equal(slight.currentTime, 10.1);
+  assert.equal(buffered.currentTime, 12.0);
+
+  // Still skipped while actively seeking
+  buffered.readyState = 4;
+  buffered.seeking = true;
+  settle(game.Music, 0, 1.05);
+  assert.equal(buffered.currentTime, 12.0);
+
+  // Once ready and not seeking, large drift resyncs to leader
+  buffered.seeking = false;
+  settle(game.Music, 0, 1.05);
+  assert.equal(buffered.currentTime, 10.0);
+});
+
+test('playAll avoids seeking followers already within 0.15s of the leader', () => {
+  const { game, elements, gesture } = boot();
+  gesture();
+  const [leader, close, drifted] = elements;
+  leader.currentTime = 20.0;
+  close.currentTime = 20.08;
+  drifted.currentTime = 21.5;
+
+  game.Music.setPaused(true);
+  game.Music.setPaused(false);
+  assert.equal(close.currentTime, 20.08);
+  assert.equal(drifted.currentTime, 20.0);
+});
+
 test('loading an unknown song keeps the current one', () => {
   const { game } = boot();
   assert.equal(game.Music.load('no-such-song'), false);

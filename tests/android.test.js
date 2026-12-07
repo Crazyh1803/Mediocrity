@@ -171,3 +171,114 @@ test('wallpaper service and metadata exist only in the liveWallpaper variant', (
   );
   assert.ok(fs.existsSync(path.join(ROOT, 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')));
 });
+
+test('wallpaper hide/show pauses and resumes real Music stems and AudioContext via the shim', () => {
+  const listeners = {};
+  const audioInstances = [];
+  const contexts = [];
+
+  class FakeAudio {
+    constructor(src) {
+      this.src = src || '';
+      this.paused = true;
+      this.plays = 0;
+      this.seeks = 0;
+      this._currentTime = 0;
+      this.duration = 120;
+      this.readyState = 4;
+      this.seeking = false;
+      this.volume = 1;
+      audioInstances.push(this);
+    }
+    get currentTime() { return this._currentTime; }
+    set currentTime(v) { this.seeks += 1; this._currentTime = v; }
+    play() { this.paused = false; this.plays += 1; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute(attr) { if (attr === 'src') { this.src = ''; } }
+  }
+
+  class FakeAudioContext {
+    constructor() {
+      this.state = 'running';
+      this.currentTime = 0;
+      this.sampleRate = 100;
+      this.destination = {};
+      contexts.push(this);
+    }
+    suspend() { this.state = 'suspended'; }
+    resume() { this.state = 'running'; }
+    createGain() {
+      return {
+        connect() {},
+        gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }
+      };
+    }
+    createBuffer() { return { getChannelData: () => new Float32Array(100) }; }
+  }
+
+  const win = {
+    Audio: FakeAudio,
+    AudioContext: FakeAudioContext,
+    location: { search: '?wallpaper=1' },
+    addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }
+  };
+  win.window = win;
+  win.document = { querySelectorAll: () => [] };
+  vm.createContext(win);
+
+  // Inject lifecycle shim at document start, then load the game's audio scripts.
+  vm.runInContext(read(SHIM), win, { filename: SHIM });
+  for (const file of ['js/config.js', 'js/sound.js', 'js/songs.js', 'js/music.js']) {
+    vm.runInContext(read(file), win, { filename: file });
+  }
+
+  assert.equal(win.Mediocrity.Config.ZEN.NO_DROPS, true);
+  assert.equal(audioInstances.length, 3);
+  assert.ok(audioInstances.every((el) => el.paused));
+
+  // Start playback (simulates active audio in the WebView).
+  (listeners.pointerdown || []).forEach((fn) => fn());
+  assert.ok(audioInstances.every((el) => !el.paused));
+  assert.equal(contexts.length, 1);
+  assert.equal(contexts[0].state, 'running');
+
+  // Advance playback slightly; simulate small Android clock jitter (< 0.15 s).
+  audioInstances[0]._currentTime = 12.0;
+  audioInstances[1]._currentTime = 12.05;
+  audioInstances[2]._currentTime = 11.96;
+  const seeksBefore = audioInstances.map((el) => el.seeks);
+
+  // Hide wallpaper (and repeat pause to verify idempotence).
+  win.__mediocrityAndroid.pause();
+  win.__mediocrityAndroid.pause();
+  assert.ok(audioInstances.every((el) => el.paused));
+  assert.equal(contexts[0].state, 'suspended');
+
+  // Show wallpaper again.
+  win.__mediocrityAndroid.resume();
+  assert.ok(audioInstances.every((el) => !el.paused));
+  assert.equal(contexts[0].state, 'running');
+  assert.deepEqual(audioInstances.map((el) => el.seeks), seeksBefore, 'resume should not trigger spurious seeks');
+
+  // Music.update after resume keeps the same song and does not seek small jitter.
+  for (let i = 0; i < 65; i++) {
+    win.Mediocrity.Music.update(1 / 60, 0);
+  }
+  assert.equal(win.Mediocrity.Music.currentSong(), 'porch-light-glow');
+  assert.deepEqual(audioInstances.map((el) => el.seeks), seeksBefore);
+
+  // Second hide/show cycle while user-paused: audio stays paused on show.
+  win.Mediocrity.Music.setPaused(true);
+  assert.ok(audioInstances.every((el) => el.paused));
+  win.__mediocrityAndroid.pause();
+  win.__mediocrityAndroid.resume();
+  assert.ok(audioInstances.every((el) => el.paused), 'user-paused music must stay paused when wallpaper resumes');
+});
+
+test('ZenWallpaperService wires onVisibilityChanged to shim pause/resume and WebView timers', () => {
+  const src = read('android/app/src/liveWallpaper/java/com/mediocrity/game/ZenWallpaperService.java');
+  assert.match(src, /R\.raw\.lifecycle_shim/);
+  assert.match(src, /onVisibilityChanged\(boolean isVisible\)/);
+  assert.match(src, /webView\.onResume\(\)[\s\S]*?webView\.resumeTimers\(\)[\s\S]*?__mediocrityAndroid\.resume\(\)/);
+  assert.match(src, /__mediocrityAndroid\.pause\(\)[\s\S]*?webView\.onPause\(\)[\s\S]*?webView\.pauseTimers\(\)/);
+});
