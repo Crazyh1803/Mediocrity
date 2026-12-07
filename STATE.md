@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #329 Plan 324, step 4: Independent review: codex, done
 - #327 Plan 324, step 3: Verify build and audio fixes together: gemini, done; tests/android.test.js, tests/music.test.js
 - #326 Plan 324, step 2: Diagnose music stutter on Android: claude_code, done; js/music.js
 - #325 Plan 324, step 1: Diagnose and fix slow Android build: claude_code, done; android/gradle.properties
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #317 Plan: For the live background, we can remove the items we don't ne: claude_code, done
 - #307 Build debug APK: android_build, done
 - #306 Plan 292, step 10: Independent review: codex, done
-- #305 Plan 292, step 9: Document the wallpaper build option: claude_code, done; android/README.md, decisions.md
