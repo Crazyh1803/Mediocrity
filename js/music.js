@@ -14,7 +14,7 @@
   var FADE_SECONDS = typeof AUDIO.MUSIC_FADE_SECONDS === 'number' ? AUDIO.MUSIC_FADE_SECONDS : 0.8;
   var CUT_SECONDS = typeof AUDIO.MUSIC_CUT_SECONDS === 'number' ? AUDIO.MUSIC_CUT_SECONDS : 0.1;
   var CUT_GAIN = 0.001; // targets at or below this are drop-outs and use CUT_SECONDS
-  var RESYNC_SECONDS = 0.06; // stems further apart than this snap back to the first stem
+  var RESYNC_SECONDS = 0.15; // stems further apart than this snap back to the first stem (seeks glitch compressed audio, so only fix real drift)
   var RESYNC_INTERVAL = 1;
   var VOLUME_STEP = 0.004; // skip volume writes smaller than this
   var RAD_TO_DEG = 180 / Math.PI;
@@ -162,7 +162,8 @@
       if (!stem.el) {
         return;
       }
-      if (leader && stem.el !== leader) {
+      if (leader && stem.el !== leader &&
+          Math.abs((stem.el.currentTime || 0) - (leader.currentTime || 0)) > RESYNC_SECONDS) {
         try { stem.el.currentTime = leader.currentTime || 0; } catch (err) { /* not seekable yet */ }
       }
       var playing = stem.el.play();
@@ -227,8 +228,8 @@
     var duration = leader.duration;
     for (var i = 1; i < stems.length; i++) {
       var el = stems[i].el;
-      if (!el || el.paused) {
-        continue;
+      if (!el || el.paused || el.seeking || (typeof el.readyState === 'number' && el.readyState < 3)) {
+        continue; // buffering or seeking: another seek would only stall it more
       }
       var drift = el.currentTime - leader.currentTime;
       if (duration > 0 && isFinite(duration)) {
