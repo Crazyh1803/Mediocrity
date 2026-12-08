@@ -49,6 +49,7 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - Keep all scripts classic global-namespace (`window.Mediocrity` / `globalThis.Mediocrity`) with no `type="module"`, no `import`/`export`, no `fetch()`, and no `img.crossOrigin` so `file://` double-click launch stays clean.
 
 ## Recent runs
+- #332 ObjectInteraction - Add interactions to the medium and large items where the pe…: claude_code, done; js/config.js, js/crowd.js, js/renderer.js +1 more
 - #330 Build debug APK: android_build, done
 - #329 Plan 324, step 4: Independent review: codex, done
 - #327 Plan 324, step 3: Verify build and audio fixes together: gemini, done; tests/android.test.js, tests/music.test.js
@@ -56,4 +57,3 @@ Milestone 1 (scaffold, physics, renderer, controls, HUD) and Milestone 2's crowd
 - #325 Plan 324, step 1: Diagnose and fix slow Android build: claude_code, done; android/gradle.properties
 - #324 Plan: The Android build is very slow and stutters, plus it affects: claude_code, done
 - #317 Plan: For the live background, we can remove the items we don't ne: claude_code, done
-- #307 Build debug APK: android_build, done

@@ -232,8 +232,8 @@
     LARGE_ITEM_MIN_RADIUS: 0.075,
     ITEM_USES: {
       small: ['read', 'lean'],
-      medium: ['lean'],
-      large: ['sit-on', 'sit-on', 'lean']
+      medium: ['lean', 'sip'], // sip: stands by the item, head bowed over it
+      large: ['sit-on', 'sit-on', 'lean', 'read']
     },
 
     // Carrying: a resident picks an item up, carries it overhead off the

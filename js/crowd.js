@@ -478,7 +478,7 @@
         talks: 0, uses: 0, carries: 0, removals: 0, spars: 0, arrivals: 0, leaves: 0, jumps: 0,
         activities: {}, // By name: act, pose, yoga, meditate, dance
         actions: {}, // Side actions, by Data activity name
-        useKinds: {} // By kind: lean, sit-on, read
+        useKinds: {} // By kind: lean, sit-on, read, sip
       }
     };
   }
@@ -1357,7 +1357,7 @@
   function getUseSpot(crowd, figure, item, kind) {
     function open(x) {
       var span = spanAt(x, 1, Config.CROWD.ACTION_REACH.use);
-      return isSpotFree(crowd, x, figure, item.id) && (kind !== 'read' || isPlaySpan(span)) &&
+      return isSpotFree(crowd, x, figure, item.id) && ((kind !== 'read' && kind !== 'sip') || isPlaySpan(span)) &&
         isSpanClear(crowd, span, [figure]);
     }
     if (isOnItemUse(kind)) {

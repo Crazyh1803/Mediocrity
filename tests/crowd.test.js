@@ -300,7 +300,7 @@ function useOne(tier, kind, seed = 10) {
 }
 
 test('nobody swims in the coffee mug: it is only leaned on', () => {
-  assert.deepEqual(Array.from(SETTINGS.ITEM_USES.medium), ['lean']);
+  assert.deepEqual(Array.from(SETTINGS.ITEM_USES.medium), ['lean', 'sip']);
   assert.deepEqual(Array.from(Crowd.ON_ITEM_USES), ['sit-on']);
 });
 

@@ -2301,7 +2301,7 @@
       return getSparRig(pairSeed, Boolean(person.spar.lead), Boolean(person.spar.ready), elapsed);
     }
     if (person.state === 'using' && person.use) {
-      if (person.use.kind === 'read') {
+      if (person.use.kind === 'read' || person.use.kind === 'sip') {
         return { rig: FIGURE_RIGS.read, shift: 0 };
       }
       return null;
